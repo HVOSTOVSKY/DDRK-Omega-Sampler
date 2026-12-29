@@ -1,0 +1,63 @@
+[English](guide.md) · [Русский](guide.ru.md) · **日本語** · [简体中文](guide.zh.md)
+
+[DDRK Omega Sampler](../README.ja.md) · [ノードリファレンス](reference.ja.md) · [比較とテスト](validation.ja.md)
+
+# 使い方
+
+## 1 · インストール
+
+ComfyUI と同じ Python 環境と依存パッケージを使います。先に `custom_nodes` を確認し、導入済みなら元の方法で更新します。複数のコピーが同じ名前を登録する場合があります。
+
+```bash
+cd ComfyUI/custom_nodes
+git clone https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler.git ddrk-omega-sampler
+```
+
+サーバーを再起動し、ページを更新して `DDRK Omega Auto` を検索します。更新前にワークフローを保存し、`custom_nodes` で `git -C ddrk-omega-sampler rev-parse HEAD` を記録します。更新コマンドは `git -C ddrk-omega-sampler pull --ff-only` です。
+
+## 2 · 接続手順
+
+[サンプル](../example_workflows/)の JSON をキャンバスにドロップします。分割モデルでは動作済みのグラフで KSampler だけを置き換え、テキストエンコーダー、潜在形式、guidance、VAE はそのまま使います。
+
+```text
+MODEL                     → Auto.model
+CONDITIONING (+)          → Auto.positive
+CONDITIONING (−)          → Auto.negative
+LATENT                    → Auto.latent_image
+Auto.latent               → VAE Decode.samples → Save Image
+VAE                       → VAE Decode.vae
+Auto.settings             → Preview Any
+```
+
+動作確認には SDXL、1024 × 1024 の空の潜在、バッチ 1、固定シード 5050、`balanced` を使います。`steps=0` と `cfg=0` なら標準 SDXL で EDM、25 ステップ、CFG 6、HC3、Karras が目安です。設定は一つずつ変えます。
+
+## 3 · 計算量の調整
+
+| モード | fast | balanced | best |
+| --- | --- | --- | --- |
+| Auto · EDM | ×0.6 | ×1 | ×1.5 |
+| Auto · FM | ×0.6 | ×1 | ×1 + 再サンプリング¹ |
+| Auto · turbo (CFG 1) | 4 | 6 | 8 |
+| Lite · EDM | HC3 | Heun | RK4 |
+| Lite · FM | HC2 | HC2 | HC2 + 再サンプリング |
+
+¹ Auto の倍率は標準ステップ数に対する値で、積分器は HC3 です。2 回目の処理は通常の FM 画像のみで、5 次元の動画と turbo では行いません。ステップ数と CFG は個別に正の値で上書きできます。高速化 LoRA では作者の推奨値を確認します。
+
+Lite はステップ数と CFG を手動指定します。FM の高速化にはステップ数を減らします。まず `neutral` で試し、FM のみ `sharp` で鮮鋭化 0.12 を加えられます。`smooth` は SABER を 0.10 にし、コントラストが落ちることがあります。
+
+## 4 · 画像の一部を修正
+
+`Load Image → VAE Encode → Set Latent Noise Mask → Unified KSampler → VAE Decode`
+
+Set Latent Noise Mask にマスクを接続します。白が描き直す領域、黒が保護領域です。`denoise=0.35`、`refine_scale=1` から始め、変化を強めるには denoise を上げます。全体の img2img ではマスクを省きます。VAE の復元で画素値が変わるため、背景を完全に残すにはデコード後にマスクで元画像と合成します。
+
+Git 版では σ = 0 で完了した時、整形済みの静的マスクがちょうど 0 の潜在セルを元に戻します。中間値のセルはそのままです。動的マスクのフックや途中停止では復元を行いません。
+
+## 5 · トラブル対処
+
+| 症状 | 確認事項 |
+| --- | --- |
+| ノードがない | サーバーログの最初の import エラーと Python 環境を確認します。 |
+| ノイズや色あせ | モデル種別、LoRA、VAE、埋め込み guidance を確認し、標準解像度と neutral で試します。 |
+| メモリ不足 | バッチ 1、balanced、refine_scale 1。1.33 倍に拡大すると面積は約 1.77 倍です。 |
+| 積分器が変わる | debug_mode とコンソールで少ステップ時の置き換えを確認します。 |

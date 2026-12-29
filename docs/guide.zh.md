@@ -1,0 +1,63 @@
+[English](guide.md) · [Русский](guide.ru.md) · [日本語](guide.ja.md) · **简体中文**
+
+[DDRK Omega Sampler](../README.zh.md) · [节点参考](reference.zh.md) · [对比与测试](validation.zh.md)
+
+# 使用指南
+
+## 1 · 安装
+
+使用 ComfyUI 自带的 Python 环境和依赖。先检查 `custom_nodes`，若已安装则按原方式更新。两份插件可能注册相同名称。
+
+```bash
+cd ComfyUI/custom_nodes
+git clone https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler.git ddrk-omega-sampler
+```
+
+重启服务并刷新页面，搜索 `DDRK Omega Auto`。更新前先保存工作流，在 `custom_nodes` 下执行 `git -C ddrk-omega-sampler rev-parse HEAD` 记录版本，再执行 `git -C ddrk-omega-sampler pull --ff-only`。
+
+## 2 · 连接工作流
+
+将[示例](../example_workflows/)中的 JSON 拖到画布。若模型需要分开加载，请在已验证的工作流里只替换 KSampler，保留配套的文本编码器、潜空间格式、引导设置和 VAE。
+
+```text
+MODEL                     → Auto.model
+CONDITIONING (+)          → Auto.positive
+CONDITIONING (−)          → Auto.negative
+LATENT                    → Auto.latent_image
+Auto.latent               → VAE Decode.samples → Save Image
+VAE                       → VAE Decode.vae
+Auto.settings             → Preview Any
+```
+
+建议用标准 SDXL、1024 × 1024 空潜变量、批量 1、固定种子 5050 和 `balanced` 试跑。`steps=0` 和 `cfg=0` 时应显示 EDM、25 步、CFG 6、HC3 和 Karras。每次只改一个参数。
+
+## 3 · 计算量与细节
+
+| 模式 | fast | balanced | best |
+| --- | --- | --- | --- |
+| Auto · EDM | ×0.6 | ×1 | ×1.5 |
+| Auto · FM | ×0.6 | ×1 | ×1 + 二次采样¹ |
+| Auto · turbo (CFG 1) | 4 | 6 | 8 |
+| Lite · EDM | HC3 | Heun | RK4 |
+| Lite · FM | HC2 | HC2 | HC2 + 二次采样 |
+
+¹ Auto 的倍率作用于预设步数，积分器为 HC3。仅普通 FM 图片会自动二次采样，五维视频和 turbo 模式会跳过。步数和 CFG 可分别填正数覆盖。加速 LoRA 请参考作者的建议。
+
+Lite 手动设置步数和 CFG。FM 要提速可减少步数。先试 `neutral`，`sharp` 仅对 FM 加入 0.12 的锐化，`smooth` 启用 0.10 的 SABER 融合，可能降低对比度。
+
+## 4 · 局部重绘
+
+`Load Image → VAE Encode → Set Latent Noise Mask → Unified KSampler → VAE Decode`
+
+将蒙版接入 Set Latent Noise Mask。白色重绘，黑色保留。先用 `denoise=0.35` 和 `refine_scale=1`，提高 denoise 可加大变化。整图图生图可跳过蒙版节点。VAE 重建可能改变像素，若要精确保留背景，请解码后按蒙版合成到原图。
+
+Git 版本在 σ = 0 结束时恢复处理后静态蒙版恰为零的潜空间单元。羽化边缘保留采样结果。动态蒙版钩子和中途停止会跳过恢复。
+
+## 5 · 排查问题
+
+| 现象 | 优先检查 |
+| --- | --- |
+| 找不到节点 | 检查服务日志中首个导入错误和 Python 环境。 |
+| 噪点或褪色 | 检查模型类型、LoRA、VAE 和内置引导，尝试原生分辨率和 neutral。 |
+| 显存不足 | 批量 1、balanced、refine_scale 1。放大 1.33 倍后面积约为原来的 1.77 倍。 |
+| 积分器变化 | 查看 debug_mode 和控制台中的低步数替换提示。 |

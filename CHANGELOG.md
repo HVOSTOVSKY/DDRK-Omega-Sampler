@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Restore zero-mask latent cells after final sharpening, fusion and clipping
+  when sampling reaches zero sigma. Feathered edges keep their original
+  blend. Dynamic mask hooks and partially sampled latents bypass this step.
+  Debug statistics now describe the returned tensor.
+- Add inpainting regression tests for FM, EDM, image and video latents, and
+  an end-to-end test with a reduced FLUX model.
+- Add English, Russian, Japanese and Simplified Chinese guides, parameter
+  references and benchmark notes. Earlier measurements remain in
+  [RESEARCH.md](RESEARCH.md).
+
 ## 1.11.1 — 2026-09-30
 
 The image A/B of 1.10.0-1.11.0. Until now HC3, `ddrk_model_beta` and the

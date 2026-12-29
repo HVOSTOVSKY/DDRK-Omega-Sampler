@@ -1,0 +1,108 @@
+[English](reference.md) · [Русский](reference.ru.md) · [日本語](reference.ja.md) · **简体中文**<br>
+
+[DDRK Omega Sampler](../README.zh.md) · [使用指南](guide.zh.md) · [对比与测试](validation.zh.md)
+
+# 节点参考
+
+## 节点与端口
+
+前三个节点接收 `model`、`positive`、`negative`、`latent_image` 并输出新的 `LATENT`。名称与 ComfyUI 界面一致。表中默认值除特别注明外均为 Unified 的默认值。
+
+**DDRK Omega Auto (one-click)**<br>
+额外输出 settings (STRING)。quality 和 model_type 决定预设。此处 steps 和 cfg 默认为 0。
+
+**DDRK Omega Lite**<br>
+指定 seed、steps、cfg、quality 和 character。denoise 为 1，内部使用 Unified。
+
+**DDRK Omega Unified KSampler (advanced)**<br>
+集成求解器、调度、细化和日志。支持潜变量字典中的 noise_mask。
+
+**DDRK Omega Sampler**<br>
+SAMPLER → SamplerCustom.sampler。在后者设置种子、CFG 和条件。
+
+**DDRK Omega Scheduler**<br>
+MODEL → SIGMAS → SamplerCustom.sigmas。两条分支使用同一模型。
+
+**DDRK Omega Smart Config**<br>
+model + latent_image → family、hint、guidance_embed 和建议参数。不会执行采样。
+
+**DDRK Flux Conditioning**<br>
+CONDITIONING → CONDITIONING。接在文本编码器之后，从默认值开始比较。
+
+## 采样
+
+| 字段 | 默认值 | 作用 |
+| --- | --- | --- |
+| `seed` | 0 | 对比时固定种子并保持批次形状。 |
+| `steps` / `cfg` | 20 / 5 | 步数和引导强度。内置引导可能需要单独设置。 |
+| `denoise` | 1.0 | 降低后使用轨迹后段，保留更多原始结构。 |
+| `integrator` | hc3 | 可选 hc3、hc2、euler、heun、rk4 或 auto。调用次数见下文。 |
+| `smart_defaults` | false | 按模型类型选择积分器、调度与效果。手动调参时关闭。 |
+| `auto_optimize` | true | 低步数时限制 FM 效果。控制变量测试时关闭。 |
+
+Euler、二阶 HC2 和 HC3 通常每步调用模型一次，Heun 最多两次，RK4 最多四次。步数不超过 6 时，除 HC2 和 HC3 外均使用 Euler。EDM 在 7–10 步时会把 RK4 换成 Heun。实际调用次数以日志为准。
+
+## 噪声调度
+
+| 字段 | 默认值 | 作用 |
+| --- | --- | --- |
+| `scheduler_type` | `ddrk_auto` | FM 使用模型调度，EDM 使用 Karras。Auto 节点另有预设规则。 |
+| `flow_shift` / `auto_flow_shift` | 3 / false | 自定义 FM 调度采用手动或按分辨率计算的偏移。模型调度使用模型本身的偏移。 |
+| `beta_a` / `beta_b` | 2 / 1 | 仅调整 ddrk_beta 的形状。 |
+| `warmup_steps` | 0 | steps > 4 时微调线性 FM 的前几步。 |
+
+`ddrk_model` → ComfyUI `simple` · `ddrk_model_beta` → ComfyUI `beta` (0.6, 0.6)
+
+常规 FM 图片在 CFG ≥ 1.5 时，Lite 和 Auto 使用 model beta。若 σ 序列重复或长度有误，请在控制台查看回退信息。Auto 的 turbo 和 FM 视频使用模型调度。
+
+**FM** · `ddrk_flow_linear` (线性) · `ddrk_cosine` (cos) · `ddrk_beta` (a, b) · `ddrk_fewstep` (4–8) · `ddrk_flow_cosmos` (Cosmos)
+
+**EDM** · `ddrk_edm_karras` (ρ = 7) · `ddrk_edm_simple` (exp) · `ddrk_edm_poly` (二次曲线)
+
+## 校正与历史
+
+| 字段 | 默认值 | 作用 |
+| --- | --- | --- |
+| `hc2_max_order` | 2 | 三阶 HC2 需要历史记录和额外启动求值。 |
+| `limiter_kappa` | 1 | 限制斜率修正。高光溢出时尝试 0.5–0.7。 |
+| `hc2_space` | ve | flow 改变 FM 参数化，对 EDM 无影响。 |
+| `hc2_corrector` | 0 | 超过校正阈值后额外求值，0 关闭。 |
+| `hc2_free_corrector` | false | 用下一次求值修正上一步。 |
+| `sigma_adapt` | 0 | 重新分配中间噪声水平。已验证预设中关闭。 |
+| `momentum_beta` | 0 | 仅在 Euler 步外推之前的斜率。 |
+
+## 噪声与重启
+
+| 字段 | 默认值 | 作用 |
+| --- | --- | --- |
+| `sde_strength` / `sde_seed` | 0 / −1 | FM 祖先采样噪声。对比时指定固定种子，批次形状会影响噪声序列。 |
+| `s_churn` / `s_noise` | 0 / 1 | EDM 的 churn 强度和噪声倍率。churn 为零时禁用。 |
+| `s_tmin` / `s_tmax` | 0 / 999999 | churn 生效的 σ 区间。 |
+| `restart_repeats` / `restart_steps` | 0 / 3 | 重新加噪次数和每次步数。建议先关闭 SDE。 |
+| `restart_t_min` / `restart_t_max` | 0.10 / 0.35 | 上下限为最大 σ 的比例。调度须在归零前达到下限。 |
+
+## 纹理与细化
+
+| 字段 | 默认值 | 作用 |
+| --- | --- | --- |
+| `sharpness` | 0 | 仅 FM 末步锐化。检查边缘光晕。 |
+| `saber_fusion` / `content_aware` | 0 / true | SABER 融合强度和边缘感知。强度为零时关闭融合。 |
+| `saber_mode` | auto | 可选 image 或 video。多帧五维潜变量自动选 video。 |
+| `use_ema_saber` / `ema_decay` | true / 0.7 | 视频时间维移动平均及衰减率。 |
+| `dyn_thresh_percentile` | 1 | 后期裁剪峰值，无全局重归一化。1 关闭。 |
+| `latent_rescale` | 0 | 按图抑制潜变量异常值，保持 CFG。 |
+| `refine_scale` | 1 | 大于 1 时放大潜变量并再次采样。Lite 的 FM best 为 1.33。 |
+| `refine_denoise` / `refine_steps` | 0.35 / 5 | 放大后的重绘强度和步数。Lite 二次采样取 max(4, round(0.4 × steps))。 |
+| `debug_mode` / `debug_tag` | false / "" | 将带标记的 JSON、CSV 和摘要写入 ComfyUI 输出目录。 |
+
+## Flux Conditioning
+
+| 字段 | 默认值 | 作用 |
+| --- | --- | --- |
+| `conditioning` | CONDITIONING | 编码后的文本，可带 attention_mask。 |
+| `pad_attenuation` | 0 | 仅在提供注意力掩码时削弱填充词元。 |
+| `active_gain` / `norm_equalize` | 1 / 0 | 缩放有效词元，使其范数趋近均值。 |
+| `front_scale` / `mid_scale` / `end_scale` | 1 / 1 / 1 | 按位置为有效序列的前三分之一、中段和末段加权。 |
+| `report` | true | 在控制台输出词元数和范数。 |
+
+[ddrk_omega/sampler.py](../ddrk_omega/sampler.py) · [Auto / Lite / Unified](../tests/test_nodes.py)
