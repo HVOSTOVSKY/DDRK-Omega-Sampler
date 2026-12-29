@@ -73,6 +73,10 @@ On an accelerated MOSS checkpoint we rendered six paired cases at 640 × 768 (tw
 
 The longer run is one possible rendering. These metrics also respond to changes in pose and framing. Keep beta as the starting point. Try Tail for a variation with the same early steps.
 
+**MOSS at 1152 × 1536.** In a second test we used 12 steps, CFG 3, HC3 and sharpness 0.12 on the same six cases. We compared model beta directly with Tail, keeping all other settings fixed. The first eight intervals matched exactly. On five pairs the mean absolute difference per RGB channel was 0.85–1.10 on a 0–255 scale. On the sixth it reached 8.86. Neither schedule had a consistent visual advantage. The 24-step run above is not a target for this accelerated model.
+
+**Qwen Image 2.1 Turbo.** On two prompts at 1024 × 1024, 8 steps, CFG 1, Q4 and no LoRA, switching HC3 from the model schedule to the fixed Turbo schedule produced a larger difference (RGB RMSE 0.122 and 0.205 on a 0–1 scale) than switching from HC3 to Euler on the same Turbo schedule (0.059 and 0.073). Two cases do not establish a solver ranking.
+
 ## HC2 → HC3
 
 HC2 estimates the next correction from past denoiser outputs and limits the slope. HC3 reuses the next evaluation to correct the previous step. When consecutive slopes disagree it dampens extrapolation per image. Noise jumps invalidate the correction history. Inspect `hc3_trust` in the log.
