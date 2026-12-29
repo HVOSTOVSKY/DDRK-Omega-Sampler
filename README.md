@@ -2,11 +2,17 @@
 
 **English** · [Русский](README.ru.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
 
-[User guide](docs/guide.md) · [Node reference](docs/reference.md) · [Benchmarks & tests](docs/validation.md)
-
 # DDRK Omega Sampler
 
-One ComfyUI sampler for **Flow Matching** and **EDM**. Switch checkpoints without rebuilding the sampling part of your graph. Auto shows the settings it chose for each run.
+**DDRK Omega is a set of sampler nodes for ComfyUI.** If you switch between models like SDXL and FLUX, you’ve probably had to look up the right step count, CFG and noise schedule again. DDRK can make that first choice for you and show exactly what it picked.
+
+It supports both **Flow Matching** and **EDM**. Start with **Auto** to try a checkpoint. Once you like a result, you can keep those settings or move to **Unified KSampler** to tune the solver, edit a masked region or add a second pass at a higher resolution.
+
+## What changes in the image?
+
+The sampler decides how to move from noise to an image. With a limited number of steps, spending more of them on fine details can also change the composition. DDRK’s **HC3** uses previous model predictions to estimate the next step and backs off when they disagree. It normally takes one model evaluation per step.
+
+Curious what that looks like? [Compare images made with the same seed](docs/validation.md), [wire your first graph](docs/guide.md) or [look up a specific control](docs/reference.md).
 
 **[Auto · text to image](example_workflows/DDRK%20Omega%20Auto%20-%20text%20to%20image.json)**　·　[SamplerCustom · advanced graph](example_workflows/DDRK%20Omega%20-%20SamplerCustom%20%28advanced%29.json)
 

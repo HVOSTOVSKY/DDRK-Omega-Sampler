@@ -2,11 +2,17 @@
 
 [English](README.md) · [Русский](README.ru.md) · **日本語** · [简体中文](README.zh.md)
 
-[使い方](docs/guide.ja.md) · [ノードリファレンス](docs/reference.ja.md) · [比較とテスト](docs/validation.ja.md)
-
 # DDRK Omega Sampler
 
-**Flow Matching** と **EDM** に対応する ComfyUI 用サンプラーです。チェックポイントを切り替えても、サンプラー部分の配線をそのまま使えます。Auto が選んだ設定は実行ごとに確認できます。
+**DDRK Omega は ComfyUI 用のサンプラーノード集です。** SDXL と FLUX を使い分けるたびに、ステップ数や CFG、ノイズスケジュールを調べ直していませんか？ DDRK はモデルに合わせて初期設定を選び、実際に使った値を表示します。
+
+**Flow Matching** と **EDM** に対応しています。新しいモデルはまず **Auto** で試せます。気に入った設定をそのまま使うことも、**Unified KSampler** に移って積分器を調整したり、マスクで一部を描き直したり、高解像度で再処理したりすることもできます。
+
+## 画像はどう変わる？
+
+サンプラーはノイズから画像を生成する道筋を決めます。同じ 10 ステップでも配分を変えると、髪の細部だけでなく構図まで変わることがあります。DDRK の **HC3** は過去の予測から次のステップを補正し、予測の傾向が食い違うと補正を弱めます。通常は 1 ステップにつき 1 回のモデル評価で動作します。
+
+[同じシードでの画像比較](docs/validation.ja.md)で違いを確認できます。詳しくは[接続ガイド](docs/guide.ja.md)と[設定リファレンス](docs/reference.ja.md)をご覧ください。
 
 **[Auto · テキストから画像を生成](example_workflows/DDRK%20Omega%20Auto%20-%20text%20to%20image.json)**　·　[SamplerCustom · 応用編](example_workflows/DDRK%20Omega%20-%20SamplerCustom%20%28advanced%29.json)
 

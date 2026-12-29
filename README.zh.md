@@ -2,11 +2,17 @@
 
 [English](README.md) · [Русский](README.ru.md) · [日本語](README.ja.md) · **简体中文**
 
-[使用指南](docs/guide.zh.md) · [节点参考](docs/reference.zh.md) · [对比与测试](docs/validation.zh.md)
-
 # DDRK Omega Sampler
 
-适用于 **Flow Matching** 和 **EDM** 的 ComfyUI 采样器。切换检查点时可保留采样节点和连线。每次运行都能查看 Auto 选择的参数。
+**DDRK Omega 是一套适用于 ComfyUI 的采样节点。** 在 SDXL 和 FLUX 之间切换时，你是否也得重新查一遍步数、CFG 和噪声调度？DDRK 可以根据模型选择一组初始参数，并显示实际采用的设置。
+
+DDRK 支持 **Flow Matching** 和 **EDM**。试用新模型时，先用 **Auto** 生成一张图。满意后可以沿用这组参数，也可以切换到 **Unified KSampler**，手动调整求解器、按蒙版局部重绘，或在更高分辨率下进行二次采样。
+
+## 采样器如何影响画面？
+
+采样器决定了从噪声逐步生成图像的过程。同样是 10 步，分配方式不同，发丝的细节甚至整个构图都可能发生变化。DDRK 的 **HC3** 根据模型之前的预测修正下一步，在预测趋势不一致时减弱修正。通常每步只需调用一次模型。
+
+想看看实际效果，可以先看[相同种子的图片对比](docs/validation.zh.md)。更多细节请参考[工作流连接指南](docs/guide.zh.md)和[参数手册](docs/reference.zh.md)。
 
 **[Auto · 文生图](example_workflows/DDRK%20Omega%20Auto%20-%20text%20to%20image.json)**　·　[SamplerCustom · 进阶工作流](example_workflows/DDRK%20Omega%20-%20SamplerCustom%20%28advanced%29.json)
 
