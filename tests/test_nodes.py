@@ -292,3 +292,35 @@ def test_auto_overrides_and_img2img(S):
 def test_auto_rejects_unknown_dials(S):
     with pytest.raises(ValueError):
         S._auto_settings(FakePatcher(True, SHAPE), None, "ultra", "auto", 0, 0.0)
+
+
+@pytest.mark.parametrize("shape", [SHAPE, (1, 4, 2, 16, 16)])
+@pytest.mark.parametrize("flow", [True, False], ids=["FM", "EDM"])
+def test_inpaint_preserves_zero_mask_after_postprocessing(S, shape, flow):
+    source = torch.randn(shape, generator=torch.Generator().manual_seed(13))
+    # An intentional outlier in the protected half also exercises the final clamp.
+    source[..., 1, 1] = 22
+    mask = torch.zeros(1, 1, 16, 16)
+    mask[..., 8:] = 1
+    latent = {"samples": source.clone(), "noise_mask": mask}
+    model = FakePatcher(flow, shape)
+    out = _unified(S, model, latent, integrator="hc3", sharpness=0.2,
+                   denoise=0.65, saber_fusion=0.15)["samples"]
+    assert torch.equal(out[..., :8], source[..., :8])
+    assert not torch.equal(out[..., 8:], source[..., 8:])
+    assert torch.equal(latent["samples"], source)
+
+
+def test_mask_restoration_respects_feathering_hooks_and_split_schedules(S):
+    from types import SimpleNamespace
+    model = SimpleNamespace(latent_image=torch.ones(1, 1, 1, 4))
+    x = torch.full_like(model.latent_image, 0.25)
+    args = {"denoise_mask": torch.tensor([0.0, 0.001, 0.5, 1.0])}
+    restore = S._restore_masked_background
+    assert restore(x, model, {}, 0.0) is x
+    assert restore(x, model, args, 0.05) is x
+    assert restore(x, object(), args, 0.0) is x
+    out = restore(x, model, args, 0.0)
+    assert out.flatten().tolist() == [1.0, 0.25, 0.25, 0.25]
+    args["model_options"] = {"denoise_mask_function": lambda *a: None}
+    assert restore(x, model, args, 0.0) is x

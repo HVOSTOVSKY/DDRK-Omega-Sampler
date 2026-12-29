@@ -146,3 +146,22 @@ def test_lite_and_inpaint_mask_on_real_models(S):
     # The masked-out half is handed back untouched.
     assert torch.allclose(out["samples"][..., 8:, :], init[..., 8:, :], atol=1e-4)
     assert not torch.allclose(out["samples"][..., :8, :], init[..., :8, :], atol=1e-2)
+
+
+def test_flux_inpaint_protects_background_with_sharpening(S):
+    model = _build(tiny_flux)
+    pos, neg = _flux_conds()
+    src = torch.randn(1, 16, 16, 16, generator=torch.Generator().manual_seed(5))
+    mask = torch.zeros(1, 16, 16)
+    mask[:, 4:12, 4:12] = 1
+    out, = _quiet(S.DDRKOmegaUnifiedKSamplerNode().sample, model, pos, neg,
+                  {"samples": src.clone(), "noise_mask": mask},
+                  seed=123, steps=6, cfg=1.0, denoise=0.7,
+                  scheduler_type="ddrk_model", flow_shift=3.0,
+                  auto_flow_shift=False, integrator="hc3", sde_strength=0.0,
+                  sharpness=0.25, warmup_steps=0, auto_optimize=False,
+                  smart_defaults=False)
+    delta = (out["samples"] - src).abs()
+    assert delta[..., 4:12, 4:12].max() > 1e-3
+    # ComfyUI normalizes before sampling and unnormalizes the result.
+    assert delta[mask.expand_as(delta) == 0].max() < 1e-5

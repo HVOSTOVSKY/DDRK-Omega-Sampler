@@ -1736,6 +1736,24 @@ def _adapt_remaining_sigmas(sigmas_work: torch.Tensor, sigmas_ref: torch.Tensor,
     return adapt_scale
 
 
+def _restore_masked_background(x, model, extra_args, sigma_end):
+    """Restore only protected cells of a finished, statically masked latent.
+
+    ComfyUI applies its prepared mask during each denoiser call. Sharpening,
+    fusion and clamping occur afterwards. Reapplying the full mask would
+    blend feathered edges twice. Dynamic masks belong to the model hook.
+    """
+    mask = extra_args.get("denoise_mask")
+    if sigma_end != 0.0 or mask is None:
+        return x
+    if "denoise_mask_function" in (extra_args.get("model_options") or {}):
+        return x
+    source = getattr(model, "latent_image", None)
+    if not torch.is_tensor(source) or source.shape != x.shape:
+        return x
+    return torch.where(mask.to(device=x.device) == 0, source.to(x), x)
+
+
 @torch.no_grad()
 def sample_ddrk_omega(model, x, sigmas, extra_args=None, callback=None,
                       disable=False, **kwargs):
@@ -2204,7 +2222,6 @@ def sample_ddrk_omega(model, x, sigmas, extra_args=None, callback=None,
 
     if rec is not None:
         rec.meta["actual_steps_run"] = len(rec.steps)
-        rec.meta["final_x_stats"] = _dbg_tensor_stats(x)
 
 
     # Wide guard against real blowups, not a tone control. It used to be a
@@ -2219,6 +2236,9 @@ def sample_ddrk_omega(model, x, sigmas, extra_args=None, callback=None,
     else:
         final_bound = 20.0 + 5.0 * noise_scale * sigma_end
     x = torch.clamp(x, -final_bound, final_bound)
+    x = _restore_masked_background(x, model, extra_args, sigma_end)
+    if rec is not None:
+        rec.meta["final_x_stats"] = _dbg_tensor_stats(x)
 
     # torch.clamp leaves NaN untouched, so a run that blew up used to finish
     # quietly and look like any other result. In debug_mode - the measurement
