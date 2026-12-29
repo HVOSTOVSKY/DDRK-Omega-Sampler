@@ -43,6 +43,36 @@ On Anima, beta helped on both seeds. Krea 2 split the result. On Illustrious HC3
 
 </details>
 
+## EDM · numerical comparison
+
+We used three held-out Gaussian mixture problems, CFG 1, 4, 6 and 8, and budgets of 15, 19, 25 and 39 denoiser calls. Each pair starts from the same noise and uses the same RK4 reference (2,000 steps in float64). Heun uses two calls per step except for its final Euler step. HC2 and HC3 use one. The table reports the median of the 48 pairwise percentage changes in RMSE. Negative values mean less error.
+
+| Candidate | Baseline | Lower RMSE | Median change |
+| --- | --- | ---: | ---: |
+| HC3 · Angle | HC3 · Karras | 48/48 | −49.54% |
+| HC2 · Angle | HC2 · Karras | 45/48 | −42.00% |
+| HC3 · Angle | Heun · Karras | 48/48 | −94.64% |
+| HC3 · Angle | Heun · Angle | 48/48 | −88.51% |
+| HC2 · Angle | Heun · Karras | 48/48 | −80.43% |
+| HC2 · Angle | Heun · Angle | 48/48 | −65.35% |
+
+The tests measure ODE integration error. They do not predict image quality on a checkpoint. The original image results above remain unchanged.
+
+Heun here is ComfyUI’s built-in sampler. The CSV also includes DDRK’s Heun with its safety clamps as a separate control (`ddrk_heun`).
+
+**Same number of steps.** With Angle on both sides at 8, 10, 13 and 20 steps, HC3 had lower error than Heun in 33/48 pairs (median −26.97%). HC2 did so in 11/48 (median +69.65%). At CFG 8, HC3 won only 4/12. Heun used 15 to 39 evaluations, compared with 8 to 20 for HC2 and HC3.
+
+[Equal calls](benchmarks/edm-angle-calls.csv) · [Equal steps](benchmarks/edm-angle-steps.csv) · [Script](../tests/bench_edm.py)
+
+## Short Flow Matching runs
+
+On an accelerated MOSS checkpoint we rendered six paired cases at 640 × 768 (two adapters, three prompts each, fixed seed per case, adapter weight 1, HC3, CFG 2.5). Each case used beta, Tail and Sqrt at 10 steps, plus beta at 24 steps as a comparison. We measured RGB RMSE on a 0–1 scale.
+
+- Compared with 10-step beta, Tail had lower RGB RMSE than Sqrt in 5/6 cases. The median relative reduction in this distance was 48.84%.
+- Compared with 24-step beta, Tail came closer than 10-step beta in 3/6 cases and Sqrt in 2/6. Median error changes were +2.62% and +32.34% respectively.
+
+The longer run is one possible rendering. These metrics also respond to changes in pose and framing. Keep beta as the starting point. Try Tail for a variation with the same early steps.
+
 ## HC2 → HC3
 
 HC2 estimates the next correction from past denoiser outputs and limits the slope. HC3 reuses the next evaluation to correct the previous step. When consecutive slopes disagree it dampens extrapolation per image. Noise jumps invalidate the correction history. Inspect `hc3_trust` in the log.
@@ -65,6 +95,8 @@ python -m pip install pytest
 export COMFYUI_PATH=/path/to/ComfyUI
 python -m pytest -q -rs
 python tests/bench_analytic.py
+python tests/bench_edm.py > calls.csv
+python tests/bench_edm.py --equal-steps > steps.csv
 ```
 
 If tests skip, check COMFYUI_PATH. The analytic benchmark measures solver error against a known solution. Tiny SD 1.5 and FLUX use random weights to exercise real ComfyUI paths. For inpainting, the FLUX regression checks that the selected area changes while protected latent drift stays below 1e−5.

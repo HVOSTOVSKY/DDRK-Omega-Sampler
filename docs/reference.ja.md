@@ -59,6 +59,18 @@ Euler、2 次 HC2、HC3 は通常 1 ステップ 1 回、Heun は最大 2 回、
 
 **EDM** · `ddrk_edm_karras` (ρ = 7) · `ddrk_edm_simple` (exp) · `ddrk_edm_poly` (二次式)
 
+## 実験的なスケジュール · Git 版
+
+Unified では `smart_defaults=false` にして `scheduler_type` を選びます。SamplerCustom では Scheduler から選択できます。既存の Auto と Lite のスケジュールは変わりません。
+
+- `ddrk_beta_sqrt` · 倍率が 1 を超える離散 Flow Matching で、beta のシフト倍率を平方根に置き換えます。低ノイズ域の評価が増え、構図が変わることがあります。
+
+- `ddrk_beta_tail` · beta の先頭 ⌈0.6 × steps⌉ 区間を維持し、残りは境界を基準にシフト倍率の 4 乗根で再配分します。EDM、対数シフト、倍率が 1 以下の場合、両方式は通常のモデル beta を使います。
+
+- `ddrk_edm_angle` · EDM 専用。Karras（ρ = 7）と atan(σ / 0.5) の等間隔グリッドの幾何平均です。両端を維持し、数値問題のみで検証しました。
+
+- `ddrk_qwen21_turbo` · [Qwen 公開設定](https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/main/model_index.json)の 8 点に終端の 0 を加えます。`steps=8`、`denoise=1`、`refine_scale=1` が必要です。まず Euler と CFG 1 を試します。
+
 ## 補正と履歴
 
 | 項目 | 初期値 | 効果 |

@@ -43,6 +43,36 @@ Anima 两个种子都受益于 beta，Krea 2 结果各有胜负。Illustrious �
 
 </details>
 
+## EDM 数值对比
+
+测试采用三组未参与调参的高斯混合分布，CFG 取 1、4、6、8，模型调用次数为 15、19、25、39。每组对比使用相同的初始噪声和参考解（float64 精度的 RK4，2,000 步）。Heun 每步调用两次，最后一步用 Euler，只调用一次。HC2 和 HC3 每步调用一次。末列为 48 组配对 RMSE 变化率的中位数，负值表示误差降低。
+
+| 测试方案 | 对照方案 | 误差更小的组数 | 变化率中位数 |
+| --- | --- | ---: | ---: |
+| HC3 · Angle | HC3 · Karras | 48/48 | −49.54% |
+| HC2 · Angle | HC2 · Karras | 45/48 | −42.00% |
+| HC3 · Angle | Heun · Karras | 48/48 | −94.64% |
+| HC3 · Angle | Heun · Angle | 48/48 | −88.51% |
+| HC2 · Angle | Heun · Karras | 48/48 | −80.43% |
+| HC2 · Angle | Heun · Angle | 48/48 | −65.35% |
+
+这里测量的是常微分方程的数值积分误差。实际模型的画质需要单独验证。上方的历史图像结果保持不变。
+
+表中的 Heun 使用 ComfyUI 自带的实现。CSV 还单列了 DDRK 中限制极端值的 Heun 实现（`ddrk_heun`）作为对照。
+
+**步数相同时。** 双方都用 Angle，分别运行 8、10、13、20 步。HC3 在 48 组中有 33 组误差低于 Heun（中位数 −26.97%），HC2 有 11 组（中位数 +69.65%）。在 CFG 8 下，HC3 仅在 12 组中的 4 组胜出。Heun 调用了模型 15 至 39 次，HC2 和 HC3 则为 8 至 20 次。
+
+[相同调用次数](benchmarks/edm-angle-calls.csv) · [相同步数](benchmarks/edm-angle-steps.csv) · [脚本](../tests/bench_edm.py)
+
+## 少步数 Flow Matching 测试
+
+在加速版 MOSS 上测试了 6 个场景，分辨率为 640 × 768。使用两种 LoRA，每种配 3 条提示词，权重为 1，积分器为 HC3，CFG 为 2.5。每个场景固定随机种子，生成 10 步的 Beta、Tail、Sqrt 以及 24 步的 Beta 共 4 张图，按 0 到 1 的 RGB 值计算 RMSE。
+
+- 与 10 步 Beta 相比，Tail 在 6 个场景中的 5 个场景里比 Sqrt 更接近原图，像素距离相对降幅的中位数为 48.84%。
+- 与 24 步 Beta 相比，Tail 有 3 个场景的误差小于 10 步 Beta，Sqrt 有 2 个。误差变化率中位数分别为 +2.62% 和 +32.34%。
+
+更多步数只能提供一种参考画面。姿势和构图的变化也会影响指标。建议先用 Beta，想保留前期步骤再尝试变化时可用 Tail。
+
 ## HC2 → HC3
 
 HC2 根据历史去噪输出估计校正并限制斜率。HC3 复用下一次求值来校正上一步。连续斜率不一致时逐图减弱外推。噪声跳变后旧的校正历史会失效。可查看日志中的 `hc3_trust`。
@@ -65,6 +95,8 @@ python -m pip install pytest
 export COMFYUI_PATH=/path/to/ComfyUI
 python -m pytest -q -rs
 python tests/bench_analytic.py
+python tests/bench_edm.py > calls.csv
+python tests/bench_edm.py --equal-steps > steps.csv
 ```
 
 若测试跳过，请检查 COMFYUI_PATH。解析测试测量相对已知解的误差。小型 SD 1.5 和 FLUX 用随机权重验证真实 ComfyUI 路径。FLUX 局部重绘测试要求选区有变化且受保护区域的潜变量偏差低于 1e−5。

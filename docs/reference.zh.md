@@ -59,6 +59,18 @@ Euler、二阶 HC2 和 HC3 通常每步调用模型一次，Heun 最多两次，
 
 **EDM** · `ddrk_edm_karras` (ρ = 7) · `ddrk_edm_simple` (exp) · `ddrk_edm_poly` (二次曲线)
 
+## 实验性调度 · Git 版本
+
+在 Unified 中保留 `smart_defaults=false` 并选择 `scheduler_type`。SamplerCustom 可通过 Scheduler 选择相同方案。原有 Auto 和 Lite 预设保持不变。
+
+- `ddrk_beta_sqrt` · 对于偏移倍率大于 1 的离散 Flow Matching，将 beta 网格的偏移倍率替换为其平方根。低噪声区域的求值增多，构图可能变化。
+
+- `ddrk_beta_tail` · 保留前 ⌈0.6 × steps⌉ 个 beta 区间，剩余部分相对于分界点按偏移倍率的四次方根重新分配。EDM、对数偏移或倍率 ≤ 1 时，两种变体均沿用模型 beta。
+
+- `ddrk_edm_angle` · 仅适用于 EDM。取 Karras（ρ = 7）与 atan(σ / 0.5) 等间距网格的几何平均值。保留两端，仅做了数值验证。
+
+- `ddrk_qwen21_turbo` · 采用 [Qwen 公布的八个噪声值](https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/main/model_index.json)并在末尾补零。要求 `steps=8`、`denoise=1`、`refine_scale=1`。建议从 Euler 和 CFG 1 开始。
+
 ## 校正与历史
 
 | 字段 | 默认值 | 作用 |

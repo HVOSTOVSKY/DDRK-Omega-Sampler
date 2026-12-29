@@ -324,3 +324,68 @@ def test_mask_restoration_respects_feathering_hooks_and_split_schedules(S):
     assert out.flatten().tolist() == [1.0, 0.25, 0.25, 0.25]
     args["model_options"] = {"denoise_mask_function": lambda *a: None}
     assert restore(x, model, args, 0.0) is x
+
+
+@pytest.mark.parametrize("cls,image,family", [
+    ("MOSSImage", "moss_image", "moss"), ("QwenImage21", "qwen_image21", "qwen21"),
+    ("Krea2", "krea2", "krea"), ("Anima", "anima", "anima"),
+])
+def test_image_profile_names_with_and_without_unet_key(S, cls, image, family):
+    for key in (image, None):
+        model = FakePatcher(True, SHAPE, model_class=cls, image_model=key)
+        profile = S._detect_model_profile(model)
+        assert profile["family"] == family
+        assert profile["integrator"] == "hc3"
+        assert profile["hint"]
+        if key:
+            # New profile labels must preserve existing Smart Config settings.
+            assert profile["flow_shift"] == (1. if family in ("qwen21", "krea") else 1.5)
+            assert profile["sharpness"] == (0.10 if family in ("qwen21", "krea") else 0.12)
+
+
+@pytest.mark.parametrize("cls,mode,steps,cfg,solver,schedule", [
+    ("MOSSImage", "MOSS Image / short run", 10, 2.5, "hc3", "ddrk_beta_tail"),
+    ("QwenImage21", "Qwen Image 2.1 Turbo", 8, 1., "euler", "ddrk_qwen21_turbo"),
+])
+def test_explicit_recipes_match_unified(S, cls, mode, steps, cfg, solver, schedule):
+    model = FakePatcher(True, SHAPE, model_class=cls, shift=5.)
+    result, summary = _auto(S, model, _latent(), model_type=mode, quality="best")
+    assert model.calls == steps and solver.upper() in summary
+    assert "second pass" not in summary
+    manual = _unified(S, model, _latent(), seed=5, steps=steps, cfg=cfg,
+                      scheduler_type=schedule, integrator=solver)
+    assert torch.equal(result["samples"], manual["samples"])
+    generic = S._auto_settings(model, None, "balanced", "auto", 0, 0.)
+    assert generic["scheduler"] == "ddrk_model_beta" and not generic["turbo"]
+    with pytest.raises(ValueError, match="requires"):
+        _auto(S, FakePatcher(True, SHAPE, model_class="Flux"), _latent(), model_type=mode)
+
+
+def test_qwen_turbo_does_not_silently_replace_steps_or_refine(S):
+    model = FakePatcher(True, SHAPE, model_class="QwenImage21")
+    with pytest.raises(ValueError, match="steps=0"):
+        _auto(S, model, _latent(), model_type="Qwen Image 2.1 Turbo", steps=6)
+    for options in ({"denoise": 0.9}, {"refine_scale": 1.33}):
+        with pytest.raises(ValueError, match="denoise=1"):
+            _unified(S, model, _latent(), steps=8, scheduler_type="ddrk_qwen21_turbo", **options)
+    assert model.calls == 0
+
+
+@pytest.mark.parametrize("solver,steps", [("hc2", 19), ("hc3", 19), ("heun", 10)])
+def test_angle_solver_evaluation_budget(S, solver, steps):
+    model = FakePatcher(False, SHAPE, model_class="SDXL")
+    result = _unified(S, model, _latent(), steps=steps, scheduler_type="ddrk_edm_angle",
+                      integrator=solver)
+    assert model.calls == 19
+    assert torch.isfinite(result["samples"]).all()
+
+
+def test_qwen_fixed_sigmas_ignore_resolution_shift(S, monkeypatch):
+    def unexpected_shift(*args):
+        pytest.fail("Fixed schedule requested a resolution-dependent shift")
+
+    monkeypatch.setattr(S, "_resolution_aware_shift", unexpected_shift)
+    model = FakePatcher(True, SHAPE, model_class="QwenImage21")
+    _unified(S, model, _latent(), steps=8, scheduler_type="ddrk_qwen21_turbo",
+             integrator="euler", auto_flow_shift=True)
+    assert model.calls == 8

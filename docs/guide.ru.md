@@ -45,6 +45,15 @@ Auto.settings             → Preview Any
 
 В Lite задавай шаги и CFG вручную. Для ускорения FM уменьши шаги. Начни с `neutral`. Режим `sharp` добавляет резкость 0.12 только на FM. Режим `smooth` включает SABER с весом 0.10 и может снизить контраст.
 
+### Два дополнительных режима Auto
+
+Эти варианты выбираются вручную в `model_type` для подходящего чекпойнта. Оба выполняют один проход независимо от `quality`. По одному классу модели нельзя определить, прошла ли она дистилляцию.
+
+- `MOSS Image / short run` · HC3 · 10 шагов · CFG 2.5 · `ddrk_beta_tail`
+- `Qwen Image 2.1 Turbo` · Euler · 8 шагов · CFG 1 · `ddrk_qwen21_turbo` · `denoise=1`
+
+Короткий режим MOSS предназначен для экспериментов с ускоренными моделями. Для [MOSS Image Base](https://huggingface.co/OpenMOSS-Team/MOSS-Image-Base) авторы указывают 50 шагов и CFG 3.
+
 ## 4 · Как изменить часть изображения
 
 `Load Image → VAE Encode → Set Latent Noise Mask → Unified KSampler → VAE Decode`

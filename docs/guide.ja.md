@@ -45,6 +45,15 @@ Auto.settings             → Preview Any
 
 Lite はステップ数と CFG を手動指定します。FM の高速化にはステップ数を減らします。まず `neutral` で試し、FM のみ `sharp` で鮮鋭化 0.12 を加えられます。`smooth` は SABER を 0.10 にし、コントラストが落ちることがあります。
 
+### Auto で明示的に選べる 2 つの設定
+
+対応するチェックポイントの `model_type` で選択します。両方とも `quality` に関係なく 1 パスで実行します。モデルのクラスだけでは蒸留の有無を判定できません。
+
+- `MOSS Image / short run` · HC3 · 10 ステップ · CFG 2.5 · `ddrk_beta_tail`
+- `Qwen Image 2.1 Turbo` · Euler · 8 ステップ · CFG 1 · `ddrk_qwen21_turbo` · `denoise=1`
+
+MOSS の短い設定は高速モデル向けの実験用です。[MOSS Image Base](https://huggingface.co/OpenMOSS-Team/MOSS-Image-Base) の公開設定は 50 ステップ、CFG 3 です。
+
 ## 4 · 画像の一部を修正
 
 `Load Image → VAE Encode → Set Latent Noise Mask → Unified KSampler → VAE Decode`

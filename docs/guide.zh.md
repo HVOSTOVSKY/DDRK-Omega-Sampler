@@ -45,6 +45,15 @@ Auto.settings             → Preview Any
 
 Lite 手动设置步数和 CFG。FM 要提速可减少步数。先试 `neutral`，`sharp` 仅对 FM 加入 0.12 的锐化，`smooth` 启用 0.10 的 SABER 融合，可能降低对比度。
 
+### Auto 中可手动选择的两种方案
+
+仅在对应检查点的 `model_type` 中选择。两种方案均忽略 `quality` 并只执行一轮。仅凭模型类无法判断是否经过蒸馏。
+
+- `MOSS Image / short run` · HC3 · 10 步 · CFG 2.5 · `ddrk_beta_tail`
+- `Qwen Image 2.1 Turbo` · Euler · 8 步 · CFG 1 · `ddrk_qwen21_turbo` · `denoise=1`
+
+MOSS 短流程用于加速模型实验。[MOSS Image Base](https://huggingface.co/OpenMOSS-Team/MOSS-Image-Base) 公布的设置为 50 步、CFG 3。
+
 ## 4 · 局部重绘
 
 `Load Image → VAE Encode → Set Latent Noise Mask → Unified KSampler → VAE Decode`

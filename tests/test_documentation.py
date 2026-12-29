@@ -74,3 +74,25 @@ def test_reference_matches_comfy_widgets(S, lang):
                     assert value.strip('"`') == str(expected).lower(), key
     for scheduler in S.DDRKOmegaSchedulerNode.INPUT_TYPES()["required"]["scheduler_type"][0]:
         assert f"`{scheduler}`" in text
+
+
+@pytest.mark.parametrize("budget", ["calls", "steps"])
+def test_edm_measurements_match_budget(budget):
+    import csv
+    import itertools
+    import math
+
+    path = ROOT / "docs/benchmarks" / f"edm-angle-{budget}.csv"
+    sizes = (15, 19, 25, 39) if budget == "calls" else (8, 10, 13, 20)
+    expected = set(itertools.product(
+        (17, 71, 143), (1., 4., 6., 8.), sizes,
+        ("ddrk_edm_karras", "ddrk_edm_angle"), ("hc2", "hc3", "heun", "ddrk_heun")))
+    with path.open(encoding="utf-8", newline="") as stream:
+        for row in csv.DictReader(stream):
+            solver = row["solver"]
+            steps, calls = int(row["steps"]), int(row["calls"])
+            assert calls == (2 * steps - 1 if solver.endswith("heun") else steps)
+            assert 0 <= float(row["rmse"]) < math.inf
+            expected.remove((int(row["seed"]), float(row["cfg"]), int(row[budget]),
+                             row["schedule"], solver))
+    assert not expected

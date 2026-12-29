@@ -45,6 +45,15 @@ For a quick check use SDXL, an empty 1024 × 1024 latent, batch 1, fixed seed 50
 
 Lite takes explicit steps and CFG. On FM, reduce steps for speed. Start with `neutral`. `sharp` adds 0.12 sharpening on FM only. `smooth` uses 0.10 SABER fusion and may flatten contrast.
 
+### Two explicit Auto recipes
+
+Choose these in `model_type` only for the corresponding checkpoint. Both ignore `quality` and run one pass. The class alone cannot identify a distilled model.
+
+- `MOSS Image / short run` · HC3 · 10 steps · CFG 2.5 · `ddrk_beta_tail`
+- `Qwen Image 2.1 Turbo` · Euler · 8 steps · CFG 1 · `ddrk_qwen21_turbo` · `denoise=1`
+
+The short MOSS recipe is an experiment for accelerated models. For [MOSS Image Base](https://huggingface.co/OpenMOSS-Team/MOSS-Image-Base) the published recipe uses 50 steps and CFG 3.
+
 ## 4 · Edit an image
 
 `Load Image → VAE Encode → Set Latent Noise Mask → Unified KSampler → VAE Decode`

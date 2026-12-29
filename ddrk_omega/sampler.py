@@ -120,6 +120,15 @@ class DeviceDtypeGuard:
         return t.to(device=self.device, dtype=self.dtype)
 
 
+# The config class identifies the architecture, not the distillation recipe.
+_IMAGE_FAMILIES = {
+    "MOSSImage": ("moss", "MOSS Image"),
+    "QwenImage21": ("qwen21", "Qwen Image 2.1"),
+    "Anima": ("anima", "Anima"),
+    "Krea2": ("krea", "Krea 2"),
+}
+
+
 def _detect_model_profile(model, latent_samples=None) -> dict:
     profile = {
         "family": "unknown",
@@ -202,6 +211,9 @@ def _detect_model_profile(model, latent_samples=None) -> dict:
                     family = "sd2"
                 elif "sd3" in im:
                     family = "sd3"
+                elif im in ("moss_image", "anima", "qwen_image21"):
+                    family = {"moss_image": "moss", "anima": "anima",
+                              "qwen_image21": "qwen21"}[im]
                 elif "qwen" in im:
                     family = "qwen"
                 elif "krea" in im:
@@ -218,6 +230,8 @@ def _detect_model_profile(model, latent_samples=None) -> dict:
                     # the sigma range decides, not the mere presence of
                     # the key (up to 1.10.0 every one of them became "fm").
                     family = "edm" if is_edm else "fm"
+            elif model_class in _IMAGE_FAMILIES:
+                family = _IMAGE_FAMILIES[model_class][0]
             elif model_class.startswith("SD3"):
                 # SD3 / SD3.5 have no image_model and no context_dim, so up
                 # to 1.10.0 they fell through to the 16-channel heuristic
@@ -284,7 +298,7 @@ def _detect_model_profile(model, latent_samples=None) -> dict:
             momentum_beta=0.20,
             hint="SDXL: EDM. Sharpen is EDM-disabled by design, so sharpness has no effect here. Steps/CFG depend on checkpoint (base 20-30 / 7-8). Use turbo/distilled for 4-8 steps / CFG 1-2.",
         )
-    elif family in ("flux", "sd3", "qwen", "krea", "hidream", "chroma", "lumina"):
+    elif family in ("flux", "sd3", "qwen", "qwen21", "krea", "hidream", "chroma", "lumina"):
         profile.update(
             scheduler_type="ddrk_auto",
             flow_shift=1.0,
@@ -304,7 +318,7 @@ def _detect_model_profile(model, latent_samples=None) -> dict:
                   f"third order, self-damping at high CFG). "
                   f"Use the model's native resolution (~1 MP)."),
         )
-    elif family == "fm":
+    elif family in ("moss", "anima", "fm"):
         profile.update(
             scheduler_type="ddrk_auto",
             flow_shift=1.5,
@@ -331,6 +345,17 @@ def _detect_model_profile(model, latent_samples=None) -> dict:
             hint="Generic EDM: Steps/CFG depend on checkpoint (base 20-30 / 7-8). Use turbo/distilled for fewer steps / lower CFG. Sharpen is EDM-disabled by design, so sharpness has no effect here.",
         )
 
+    hints = {
+        "moss": "MOSS Image. Base and accelerated checkpoints share a class. "
+                "Use the checkpoint's steps and CFG. Try ddrk_beta_tail for short runs.",
+        "qwen21": "Qwen Image 2.1. Select Qwen Image 2.1 Turbo in Auto only for "
+                  "the eight-step distilled checkpoint.",
+        "anima": "Anima. Try 25 steps, CFG 4 and compare model beta at a fixed seed.",
+        "krea": "Krea 2. Distilled and base checkpoints need different settings. "
+                "For TDM try 8 steps with CFG 1 in ComfyUI.",
+    }
+    if family in hints:
+        profile["hint"] = hints[family]
     profile["family"] = family
     profile["model_class"] = model_class
     profile["guidance_embed"] = guidance_embed
@@ -1179,8 +1204,15 @@ def _flow_shift(t: torch.Tensor, shift: float) -> torch.Tensor:
     return shift * t / (1.0 + (shift - 1.0) * t)
 
 
+# Qwen/Qwen-Image-2.1-Turbo, model_index.json (sample_sigmas) plus terminal zero.
+# The ordinary 2.1 class is also used by non-distilled checkpoints.
+_QWEN21_TURBO = (1.0, 0.978453, 0.95418, 0.926626, 0.89508,
+                 0.845148, 0.704534, 0.414568, 0.0)
+
+
 _KNOWN_SCHEDULERS = frozenset({
-    "ddrk_auto", "ddrk_model", "ddrk_model_beta",
+    "ddrk_qwen21_turbo", "ddrk_edm_angle",
+    "ddrk_auto", "ddrk_model", "ddrk_model_beta", "ddrk_beta_sqrt", "ddrk_beta_tail",
     "ddrk_flow_linear", "ddrk_cosine", "ddrk_beta",
     "ddrk_fewstep", "ddrk_flow_cosmos",
     "ddrk_edm_karras", "ddrk_edm_simple", "ddrk_edm_poly",
@@ -1244,6 +1276,41 @@ def _model_sigmas(model_sampling, steps: int, device,
     return sigmas
 
 
+def _soften_flow_shift(sigmas: torch.Tensor, model_sampling, *,
+                       tail_only: bool = False) -> torch.Tensor:
+    """Reduce a positive Flow Matching shift in log-odds space.
+
+    A rational shift multiplies sigma/(1-sigma) by shift. Dividing those
+    odds by sqrt(shift) retains half the log shift, moving calls from the
+    crowded high-noise end toward the final image. Never edit the model's
+    table or move either endpoint of the supplied schedule.
+    """
+    # Flux uses a logarithmic shift, even though its attribute is also
+    # named "shift". Only the discrete-flow mapping uses this multiplier.
+    from comfy.model_sampling import ModelSamplingDiscreteFlow
+    if not isinstance(model_sampling, ModelSamplingDiscreteFlow):
+        return sigmas
+    shift = getattr(model_sampling, "shift", None)
+    if not isinstance(shift, (int, float)) or not math.isfinite(shift) or shift <= 1:
+        return sigmas
+    if len(sigmas) <= 2 or float(sigmas[0]) > 1.0:
+        return sigmas
+    # A full redistribution can move composition. For the tail variant,
+    # leave the first 60% of steps bit-exact and halve the log change
+    # again, relative to the first remaining sigma rather than sigma=1.
+    start = (3 * (len(sigmas) - 1) + 4) // 5 if tail_only else 0
+    if start >= len(sigmas) - 2:
+        return sigmas
+    anchor = sigmas[start] if tail_only else 1.0
+    divisor = shift ** 0.25 if tail_only else math.sqrt(shift)
+    s = sigmas[start + 1:-1]
+    result = sigmas.clone()
+    result[start + 1:-1] = s / (s / anchor + divisor * (1.0 - s / anchor))
+    if not bool((result[:-1] > result[1:]).all()):
+        return sigmas
+    return result
+
+
 def get_ddrk_sigmas(scheduler_type: str, steps: int, sigma_min: float,
                     sigma_max: float, device: torch.device,
                     flow_shift: float = 3.0, warmup_steps: int = 0,
@@ -1261,6 +1328,28 @@ def get_ddrk_sigmas(scheduler_type: str, steps: int, sigma_min: float,
             f"Expected one of: {', '.join(sorted(_KNOWN_SCHEDULERS))}."
         )
 
+    if scheduler_type == "ddrk_qwen21_turbo":
+        if is_edm or steps != len(_QWEN21_TURBO) - 1:
+            raise ValueError("ddrk_qwen21_turbo requires 8 Flow Matching steps. "
+                             "Use denoise=1 and disable refinement in Unified.")
+        return torch.tensor(_QWEN21_TURBO, device=device, dtype=torch.float32)
+
+    if scheduler_type == "ddrk_edm_angle":
+        if not is_edm or not 0 < sigma_min < sigma_max:
+            raise ValueError("ddrk_edm_angle requires an EDM model with positive sigma_min.")
+        # Geometric interpolation in log sigma between Karras and uniform
+        # angles of the signal/noise vector (sigma_data=0.5). This keeps
+        # resolution in the tails while adding steps near the transition.
+        karras = get_ddrk_sigmas("ddrk_edm_karras", steps, sigma_min, sigma_max, device)
+        angle = torch.linspace(math.atan(sigma_max / 0.5), math.atan(sigma_min / 0.5),
+                               steps, device=device)
+        sigmas = karras.clone()
+        sigmas[1:-2] = torch.sqrt(karras[1:-2] * 0.5 * angle[1:-1].tan())
+        sigmas[0] = sigma_max
+        if steps > 1:
+            sigmas[-2] = sigma_min
+        return sigmas
+
     if scheduler_type == "ddrk_anima":
 
 
@@ -1273,18 +1362,21 @@ def get_ddrk_sigmas(scheduler_type: str, steps: int, sigma_min: float,
         # Only EDM reaches here; FM ddrk_auto was resolved to ddrk_model above.
         scheduler_type = "ddrk_edm_karras"
 
-    if scheduler_type == "ddrk_model_beta":
+    if scheduler_type in ("ddrk_model_beta", "ddrk_beta_sqrt", "ddrk_beta_tail"):
         # ComfyUI's beta scheduler (alpha = beta = 0.6) on the model's own
         # sigma table: the model's shift is kept, but the steps crowd towards
         # both ends. On the analytic bench (tests/bench_analytic.py) the
         # final jump to sigma 0 - the largest single error on Flow Matching -
         # shrank 1.6-3.8x at equal steps (last sigma 0.114 vs 0.25 at 10
         # steps), and the error to the exact solution fell 2-4x. Popular for Flux in
-        # the community; not yet A/B-tested on images in this project.
+        # the community. See the 1.11.1 image comparisons in RESEARCH.md.
         model_sched = _model_sigmas(model_sampling, steps, device, "beta")
         if model_sched is not None:
+            if scheduler_type != "ddrk_model_beta" and not is_edm:
+                return _soften_flow_shift(
+                    model_sched, model_sampling, tail_only=scheduler_type == "ddrk_beta_tail")
             return model_sched
-        print("[DDRK] ddrk_model_beta unavailable; using ddrk_model instead.")
+        print(f"[DDRK] {scheduler_type} unavailable; using ddrk_model instead.")
         scheduler_type = "ddrk_model"
 
     if scheduler_type == "ddrk_model":
@@ -2266,6 +2358,18 @@ def sample_ddrk_omega(model, x, sigmas, extra_args=None, callback=None,
     return x
 
 
+_SCHEDULE_HELP = (
+    "ddrk_auto uses Karras on EDM and the model's own schedule on Flow Matching. "
+    "ddrk_model and ddrk_model_beta use the model table with simple and beta spacing "
+    "respectively. ddrk_beta_sqrt is experimental. It gives more steps to the "
+    "low-noise end on discrete Flow Matching models with shift > 1. Otherwise it "
+    "uses model beta. These model schedules ignore manual and automatic flow shift. "
+    "ddrk_beta_tail preserves the first 60% of the beta steps. "
+    "ddrk_edm_angle blends Karras with angular spacing on EDM. ddrk_qwen21_turbo "
+    "uses the fixed 8-step Qwen Image 2.1 Turbo schedule with full denoise."
+)
+
+
 class DDRKOmegaSchedulerNode:
     DESCRIPTION = ('DDRK sigma schedules as a SIGMAS output, for SamplerCustom / SamplerCustomAdvanced. ddrk_auto picks the right one for the model family.')
 
@@ -2279,6 +2383,7 @@ class DDRKOmegaSchedulerNode:
                     "ddrk_auto",
                     "ddrk_model",
                     "ddrk_model_beta",
+                    "ddrk_beta_sqrt", "ddrk_beta_tail",
                     "ddrk_cosine",
                     "ddrk_beta",
                     "ddrk_flow_linear",
@@ -2287,8 +2392,9 @@ class DDRKOmegaSchedulerNode:
                     "ddrk_edm_karras",
                     "ddrk_edm_poly",
                     "ddrk_edm_simple",
+                    "ddrk_edm_angle", "ddrk_qwen21_turbo",
                 ], {"default": "ddrk_auto",
-                    "tooltip": "ddrk_auto: EDM -> ddrk_edm_karras; Flow Matching -> ddrk_model (since 1.8.0; was ddrk_cosine). ddrk_model = the model's own 'simple' schedule, so the shift comes from the model (and any ModelSampling* node in the graph); flow_shift is ignored. ddrk_model_beta = ComfyUI's 'beta' on the same table: same shift, steps denser at both ends, a much smaller final jump (analytic bench: 2-4x less error on FM; not yet image-tested)."}),
+                    "tooltip": _SCHEDULE_HELP}),
                 "flow_shift": ("FLOAT", {"default": 3.0, "min": 1.0, "max": 10.0, "step": 0.1,
                     "tooltip": "Used by the ddrk_flow_*/cosine/beta/cosmos schedules only. ddrk_model and FM ddrk_auto take the shift from the model."}),
                 "warmup_steps": ("INT", {"default": 0, "min": 0, "max": 5}),
@@ -2532,11 +2638,12 @@ class DDRKOmegaUnifiedKSamplerNode:
                 "denoise": ("FLOAT", {"default": 1.0, "min": 0.01, "max": 1.0, "step": 0.01,
                     "tooltip": "Denoise strength, as in the stock KSampler. Minimum is 0.01, not 0.0: denoise scales the step count via steps/denoise, so exactly 0.0 is a division by zero, and 0.0 denoise means 'do nothing' anyway."}),
                 "scheduler_type": ([
-                    "ddrk_auto", "ddrk_model", "ddrk_model_beta", "ddrk_cosine", "ddrk_beta",
+                    "ddrk_auto", "ddrk_model", "ddrk_model_beta", "ddrk_beta_sqrt", "ddrk_beta_tail", "ddrk_cosine", "ddrk_beta",
                     "ddrk_flow_linear", "ddrk_flow_cosmos", "ddrk_fewstep",
                     "ddrk_edm_karras", "ddrk_edm_poly", "ddrk_edm_simple",
+                    "ddrk_edm_angle", "ddrk_qwen21_turbo",
                 ], {"default": "ddrk_auto",
-                    "tooltip": "ddrk_auto: EDM -> ddrk_edm_karras; Flow Matching -> ddrk_model (since 1.8.0; was ddrk_cosine). ddrk_model = the model's own 'simple' schedule, so the shift comes from the model (and any ModelSampling* node in the graph); flow_shift and auto_flow_shift are ignored. ddrk_model_beta = ComfyUI's 'beta' on the same table: same shift, steps denser at both ends, a much smaller final jump (analytic bench: 2-4x less error on FM; not yet image-tested)."}),
+                    "tooltip": _SCHEDULE_HELP}),
                 "flow_shift": ("FLOAT", {"default": 3.0, "min": 1.0, "max": 10.0, "step": 0.1,
                     "tooltip": "Used by the ddrk_flow_*/cosine/beta/cosmos schedules only. ddrk_model and FM ddrk_auto take the shift from the model."}),
                 "auto_flow_shift": ("BOOLEAN", {
@@ -2709,6 +2816,8 @@ class DDRKOmegaUnifiedKSamplerNode:
         denoise = float(min(max(denoise, 0.01), 1.0))
 
 
+        if scheduler_type == "ddrk_qwen21_turbo" and (denoise < 1 or refine_scale > 1):
+            raise ValueError("ddrk_qwen21_turbo requires denoise=1 and refine_scale=1.")
         steps_denoised = steps
         if denoise < 1.0:
             steps = max(1, int(steps / denoise))
@@ -2720,8 +2829,13 @@ class DDRKOmegaUnifiedKSamplerNode:
 
 
         resolved_scheduler = _resolve_scheduler_name(scheduler_type, sigma_max > 5.0)
-        model_shift = False
-        if resolved_scheduler in ("ddrk_model", "ddrk_model_beta") and not (sigma_max > 5.0):
+        shift_source = None
+        if resolved_scheduler == "ddrk_qwen21_turbo":
+            shift_source = "fixed"
+            if auto_flow_shift:
+                print("[DDRK] ddrk_qwen21_turbo has fixed sigmas. Flow shift ignored.")
+        elif resolved_scheduler in ("ddrk_model", "ddrk_model_beta", "ddrk_beta_sqrt",
+                                    "ddrk_beta_tail") and sigma_max <= 5.0:
             # The model's own schedule already carries its shift; deriving a
             # second one from the latent size would be ignored anyway, and
             # saying nothing would let a log claim a shift that was not used.
@@ -2729,7 +2843,7 @@ class DDRKOmegaUnifiedKSamplerNode:
                 print(f"[DDRK] {scheduler_type}: FM schedule comes from the "
                       f"model's own sampling (shift included); "
                       f"auto_flow_shift and flow_shift={flow_shift:.2f} ignored.")
-            model_shift = True
+            shift_source = "model"
         elif auto_flow_shift and not (sigma_max > 5.0):
             try:
                 lat = latent_image["samples"]
@@ -2810,7 +2924,7 @@ class DDRKOmegaUnifiedKSamplerNode:
             # while the schedule actually run was cosine.
             "debug_scheduler_type": (scheduler_type if resolved_scheduler == scheduler_type
                                      else f"{scheduler_type}->{resolved_scheduler}"),
-            "debug_flow_shift": "model" if model_shift else flow_shift,
+            "debug_flow_shift": shift_source or flow_shift,
             "debug_steps_requested": steps_denoised,
             "hc2_space": hc2_space,
         }
@@ -3097,12 +3211,18 @@ _AUTO_TURBO_STEPS = {"fast": 4, "balanced": 6, "best": 8}
 _AUTO_STEP_SCALE = {"fast": 0.6, "balanced": 1.0, "best": 1.5}
 
 
+_QWEN_TURBO_MODE = "Qwen Image 2.1 Turbo"
+_MOSS_SHORT_MODE = "MOSS Image / short run"
+_AUTO_MODEL_TYPES = ["auto", "standard", "turbo / lightning / few-step",
+                     _QWEN_TURBO_MODE, _MOSS_SHORT_MODE]
+
+
 def _auto_settings(model, latent, quality: str, model_type: str,
                    steps: int, cfg: float) -> dict:
     """Everything the Auto node decides, as one dict (unit-testable)."""
     if quality not in _AUTO_STEP_SCALE:
         raise ValueError(f"Unknown quality {quality!r}.")
-    if model_type not in ("auto", "standard", "turbo / lightning / few-step"):
+    if model_type not in _AUTO_MODEL_TYPES:
         raise ValueError(f"Unknown model_type {model_type!r}.")
     ms = model.get_model_object("model_sampling")
     try:
@@ -3113,6 +3233,23 @@ def _auto_settings(model, latent, quality: str, model_type: str,
     inner = getattr(model, "model", None)
     cfg_obj = getattr(inner, "model_config", None)
     cls = type(cfg_obj).__name__ if cfg_obj is not None else ""
+
+    if model_type in (_QWEN_TURBO_MODE, _MOSS_SHORT_MODE):
+        qwen = model_type == _QWEN_TURBO_MODE
+        required = "QwenImage21" if qwen else "MOSSImage"
+        if cls != required or is_edm:
+            raise ValueError(f"{model_type} requires a {required} model, got {cls!r}.")
+        if qwen and steps not in (0, 8):
+            raise ValueError("Qwen Image 2.1 Turbo requires steps=0 (auto) or 8.")
+        return {
+            "label": model_type, "family": "Flow Matching", "model_class": cls,
+            "is_edm": False, "turbo": qwen,
+            "steps": int(steps or (8 if qwen else 10)),
+            "cfg": float(cfg or (1.0 if qwen else 2.5)),
+            "steps_auto": not steps, "cfg_auto": not cfg,
+            "scheduler": "ddrk_qwen21_turbo" if qwen else "ddrk_beta_tail",
+            "integrator": "euler" if qwen else "hc3",
+        }
 
     few_step = cls in _AUTO_FEW_STEP
     turbo = few_step or model_type == "turbo / lightning / few-step"
@@ -3127,6 +3264,8 @@ def _auto_settings(model, latent, quality: str, model_type: str,
         label = "EDM model" if is_edm else "Flow Matching model"
         base_cfg, base_steps = (6.0, 25) if is_edm else (3.5, 24)
     family = "EDM" if is_edm else "Flow Matching"
+    if cls in _IMAGE_FAMILIES and not is_edm:
+        label = _IMAGE_FAMILIES[cls][1]
 
     if turbo:
         auto_steps, auto_cfg = _AUTO_TURBO_STEPS[quality], 1.0
@@ -3169,11 +3308,13 @@ def _auto_summary(st: dict, denoise: float) -> str:
         return " (auto)" if auto else ""
     sched = {"ddrk_auto": ("Karras" if st["is_edm"] else "model schedule"),
              "ddrk_model": "model schedule",
+             "ddrk_beta_tail": "beta, reduced tail shift",
+             "ddrk_qwen21_turbo": "fixed Qwen 2.1 Turbo schedule",
              "ddrk_model_beta": "model schedule, beta"}[st["scheduler"]]
     parts = [f"{st['label']} [{st['family']}]",
              f"{st['steps']} steps{mark(st['steps_auto'])}",
              f"CFG {st['cfg']:g}{mark(st['cfg_auto'])}",
-             f"HC3 integrator, {sched}"]
+             f"{st['integrator'].upper()} integrator, {sched}"]
     if st["turbo"]:
         parts.append("turbo/few-step mode")
     if denoise < 1.0:
@@ -3208,11 +3349,12 @@ class DDRKOmegaAutoNode(DDRKOmegaUnifiedKSamplerNode):
                     "tooltip": "fast: ~0.6x the steps. balanced: the model's usual step count. "
                                "best: EDM (SD/SDXL) 1.5x the steps; Flow Matching (Flux, SD3, Qwen...) "
                                "adds a second pass at 1.33x resolution, ~1.7x the time and more VRAM."}),
-                "model_type": (["auto", "standard", "turbo / lightning / few-step"], {"default": "auto",
+                "model_type": (_AUTO_MODEL_TYPES, {"default": "auto",
                     "tooltip": "Pick 'turbo / lightning / few-step' for Turbo, Lightning, Hyper, LCM, "
                                "DMD or schnell-style models and LoRAs: 4-8 steps at CFG 1. 'auto' "
                                "recognises few-step base models (Flux schnell, Z-Image Turbo) but "
-                               "cannot see a turbo LoRA or finetune."}),
+                               "cannot see a turbo LoRA or finetune. Qwen Image 2.1 Turbo and MOSS "
+                               "short run are explicit recipes. They ignore quality and use one pass."}),
                 "steps": ("INT", {"default": 0, "min": 0, "max": 200,
                     "tooltip": "0 = automatic for this model and quality. Anything above 0 is used as is."}),
                 "cfg": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 30.0, "step": 0.1,

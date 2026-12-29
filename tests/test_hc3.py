@@ -137,3 +137,31 @@ def test_hc3_keeps_hc2_untouched(S):
     assert torch.equal(a, b)
     c, _ = _run(S, den, x0, sig, integrator="hc3")
     assert not torch.equal(a, c)
+
+
+def test_hc3_beta_sqrt_on_shifted_guided_flow(S):
+    """Accuracy on this analytic problem only. Image quality is tested separately."""
+    den, x, ref = _guided(True, 2.5)
+    ms = make_model_sampling(True, 5.0)
+    errors = []
+    for name in ("ddrk_model_beta", "ddrk_beta_sqrt"):
+        sig = S.get_ddrk_sigmas(name, 10, float(ms.sigma_min), 1.0, CPU, model_sampling=ms)
+        y, calls = _run(S, den, x.float(), sig, integrator="hc3")
+        assert calls == 10
+        errors.append(rmse(y, ref))
+    assert errors[1] < errors[0] * 0.8, errors
+
+
+def test_edm_angle_at_equal_cost(S):
+    """Compared against the guided mixture reference, never a visual ranking."""
+    ms = make_model_sampling(False)
+    den, x, ref = _guided(False, 6.)
+    errors = {}
+    for schedule in ("ddrk_edm_karras", "ddrk_edm_angle"):
+        for solver, n in (("hc3", 19), ("hc2", 19), ("heun", 10)):
+            sig = S.get_ddrk_sigmas(schedule, n, float(ms.sigma_min), float(ms.sigma_max), CPU)
+            y, calls = _run(S, den, x.float(), sig, integrator=solver)
+            assert calls == 19
+            errors[schedule, solver] = rmse(y, ref)
+    assert errors["ddrk_edm_angle", "hc3"] < errors["ddrk_edm_karras", "hc3"]
+    assert errors["ddrk_edm_angle", "hc3"] < errors["ddrk_edm_angle", "heun"]

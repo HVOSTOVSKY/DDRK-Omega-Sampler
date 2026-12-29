@@ -127,7 +127,6 @@ def fidelity(flow):
 
 def fm_schedules():
     """Flow Matching: the final jump to sigma 0 decides most of the error."""
-    import comfy.samplers as cs
     shape = (16, 4, 32, 32)
     ms = make_model_sampling(True, 3.0)
     den = MixtureDenoiser(shape, True, stds=(0.08, 0.2))
@@ -135,7 +134,9 @@ def fm_schedules():
     hc3 = ddrk(integrator="hc3")
     print("\nFlow Matching, DDRK hc3: distance to the data distribution (x1000) by schedule")
     for label, name in (("ddrk_model (model 'simple')", "ddrk_model"),
-                        ("ddrk_model_beta", "ddrk_model_beta")):
+                        ("ddrk_model_beta", "ddrk_model_beta"),
+                        ("ddrk_beta_sqrt", "ddrk_beta_sqrt"),
+                        ("ddrk_beta_tail", "ddrk_beta_tail")):
         cells = []
         for n in CALLS:
             with contextlib.redirect_stdout(io.StringIO()):

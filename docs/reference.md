@@ -59,6 +59,18 @@ Lite and regular Auto FM images switch to model beta at CFG ≥ 1.5. If the sigm
 
 **EDM** · `ddrk_edm_karras` (ρ = 7) · `ddrk_edm_simple` (exp) · `ddrk_edm_poly` (quadratic)
 
+## Experimental schedules · Git version
+
+In Unified, leave `smart_defaults=false` and choose `scheduler_type`. Scheduler exposes the same choices for SamplerCustom. Existing Auto and Lite presets keep their schedules.
+
+- `ddrk_beta_sqrt` · For discrete Flow Matching with a multiplicative shift above 1, replace the shift by its square root on the beta grid. More evaluations land at low noise. Composition may change.
+
+- `ddrk_beta_tail` · Keep the first ⌈0.6 × steps⌉ beta intervals. Redistribute the remainder relative to the boundary using the fourth root of the shift. Both beta variants fall back to model beta on EDM, logarithmic shifts and shifts ≤ 1.
+
+- `ddrk_edm_angle` · EDM only. Geometric mean of Karras (ρ = 7) and a grid uniform in atan(σ / 0.5). Preserves the endpoints. Tested on synthetic ODEs only.
+
+- `ddrk_qwen21_turbo` · Use the eight [published sigmas](https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/main/model_index.json) plus terminal zero. Requires `steps=8`, `denoise=1` and `refine_scale=1`. Start with Euler and CFG 1.
+
 ## Corrections and history
 
 | Field | Default | Effect |

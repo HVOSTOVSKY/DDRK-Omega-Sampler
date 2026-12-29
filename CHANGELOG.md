@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add two optional beta schedules for shifted discrete flow models. Try
+  `ddrk_beta_tail` to preserve the initial steps, or `ddrk_beta_sqrt` to
+  redistribute the entire run. Existing presets keep their previous schedules.
+- Add explicit Auto recipes for short MOSS Image runs and Qwen Image 2.1
+  Turbo. The latter uses Euler with eight fixed sigmas. Identify Anima,
+  MOSS Image, Krea 2 and Qwen Image 2.1 in node summaries.
+- Add `ddrk_edm_angle` and an [equal-call numerical benchmark](docs/validation.md)
+  for HC2, HC3 and Heun. The historical image tables are unchanged.
 - Restore zero-mask latent cells after final sharpening, fusion and clipping
   when sampling reaches zero sigma. Feathered edges keep their original
   blend. Dynamic mask hooks and partially sampled latents bypass this step.
