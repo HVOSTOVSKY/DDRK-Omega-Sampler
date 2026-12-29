@@ -1,27 +1,50 @@
-<div align="center">
+![DDRK Omega Sampler for ComfyUI](docs/brand/omega.webp)
 
-<img src="logo.png" width="620" alt="DDRK Omega Sampler">
+<p align="center">
+  <a href="#installation">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="example_workflows/">Workflows</a> ·
+  <a href="#measured-on-images-1111">Image comparisons</a> ·
+  <a href="#parameters">Parameters</a> ·
+  <a href="#known-limitations">Limitations</a>
+</p>
 
 # DDRK Omega Sampler
 
-**D**omain-adaptive **D**iffusion **R**obust **K**ernel
-
-*One sampler node for Flow Matching and EDM models alike.*
-
-[![ComfyUI](https://img.shields.io/badge/ComfyUI-custom%20node-1f6feb?style=flat-square)](https://github.com/comfyanonymous/ComfyUI)
+[![ComfyUI](https://img.shields.io/badge/ComfyUI-custom%20node-007D77?style=flat-square)](https://github.com/comfyanonymous/ComfyUI)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-3fb950?style=flat-square)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.11.1-8957e5?style=flat-square)](#changelog)
+[![Version](https://img.shields.io/badge/version-1.11.1-2449BE?style=flat-square)](#changelog)
 
-</div>
+Switch between **Flow Matching** and **EDM** checkpoints in the same ComfyUI sampler node. **DDRK Omega Auto** detects the model family and chooses the step count, CFG, noise schedule and integrator. Connect its `settings` output to **Preview Any** to see the choices for each run.
 
----
+**Start with [Auto for text to image](example_workflows/DDRK%20Omega%20Auto%20-%20text%20to%20image.json)** or use the [SamplerCustom workflow](example_workflows/DDRK%20Omega%20-%20SamplerCustom%20%28advanced%29.json) if you already have a sampler graph.
 
 ## Overview
 
-DDRK Omega is a single sampler node that handles **Flow Matching** models (Flux, SD3, Qwen, Krea, HiDream, Chroma, Lumina, Wan) and **EDM** models (SDXL, SD 1.5, SD 2) without switching samplers or relearning parameters per family. It asks the model which family it is and recalibrates internally.
+| Workflow | Choose | What you control |
+| --- | --- | --- |
+| Try a new checkpoint | **Auto** | Pick a quality preset. Leave steps and CFG at zero for automatic settings. |
+| Reuse a recipe | **Lite** | Set steps, CFG, quality and character. |
+| Tune the solver | **Unified KSampler** | Set integrators, schedules, restarts, a second pass and telemetry. |
+| Build a custom graph | **Sampler / Scheduler** | Route the `SAMPLER` and `SIGMAS` outputs separately. |
 
-The goal is a node you drop in and use — not one you tune for an hour per checkpoint.
+> [!TIP]
+> Using a few-step LoRA? Set `model_type` to **turbo / lightning / few-step**. The sampler can recognize some distilled checkpoints, but it cannot infer the settings of an attached LoRA.
+
+<details>
+<summary>Supported families, integrators and changes through 1.11.1</summary>
+
+**DDRK** stands for **Domain-adaptive Diffusion Robust Kernel**. The sampler supports Flow Matching models including Flux, SD3, Qwen, Krea, HiDream, Chroma, Lumina and Wan, as well as EDM models including SDXL, SD 1.5 and SD 2.
+
+| Feature | How it works |
+|:--|:--|
+| **HC3 integrator** | Third order at 1 model call/step; falls back towards first order by itself where high CFG makes extrapolation unsafe |
+| **HC2 integrator** | Second order at 1 model call/step — Heun quality at roughly half the compute on Flow Matching |
+| **Adaptive phase routing** | Three phases, each with its own integrator policy and post-processing |
+| **Ancestral SDE** | Calibrated noise split (Karras et al. 2022), gated to flat regions |
+| **Per-step telemetry** | Opt-in JSON + CSV + summary logs of every internal decision |
+| **Family auto-detection** | Schedules, integrator and enhancer defaults resolved per model family |
 
 Version 1.7.0 added **DDRK Omega Lite**, a thin preset-driven wrapper for ordinary use. Version 1.9.0 is the first release validated on real images rather than only by CPU tests: it adds a **second pass** (latent-space hires fix) and fixes Flow Matching noise injection - see [Measured on images](#measured-on-images-190).
 
@@ -31,20 +54,7 @@ Version 1.11.0 adds **DDRK Omega Auto**, a one-click node that picks steps, CFG,
 
 Version 1.11.1 is the image A/B of 1.10-1.11: HC3, `ddrk_model_beta` and the fixed `sigma_adapt` measured on real generations for the first time, on four checkpoints. Three results changed the presets: `ddrk_model_beta` is now the Flow Matching schedule of Lite and Auto whenever CFG is above 1.5, `sigma_adapt` is gone from Lite, and Lite `fast` on EDM is HC3 - see [Measured on images (1.11.1)](#measured-on-images-1111) and the sheets in [`abresult/`](abresult/).
 
-<div align="center">
-
-| | |
-|:--|:--|
-| **HC3 integrator** | Third order at 1 model call/step; falls back towards first order by itself where high CFG makes extrapolation unsafe |
-| **HC2 integrator** | Second order at 1 model call/step — Heun quality at roughly half the compute on Flow Matching |
-| **Adaptive phase routing** | Three phases, each with its own integrator policy and post-processing |
-| **Ancestral SDE** | Calibrated noise split (Karras et al. 2022), gated to flat regions |
-| **Per-step telemetry** | Opt-in JSON + CSV + summary logs of every internal decision |
-| **Family auto-detection** | Schedules, integrator and enhancer defaults resolved per model family |
-
-</div>
-
----
+</details>
 
 ## Installation
 
@@ -63,7 +73,9 @@ Restart ComfyUI. No dependencies beyond what ComfyUI already requires.
 2. Connect `model`, `positive`, `negative` and `latent_image` exactly as you would a KSampler, and VAE Decode after it.
 3. Queue. Leave `steps` and `cfg` at 0: the node recognises the model and picks them. The `settings` output - connect it to a *Preview Any* node - says what it chose, e.g. `SDXL [EDM] | 25 steps (auto) | CFG 6 (auto) | HC3 integrator, Karras`.
 
-Then, only if needed:
+### Which node?
+
+See the [node comparison](#overview) for the controls each node exposes.
 
 - **Turbo, Lightning, Hyper, LCM, DMD** or any few-step LoRA/finetune: set `model_type` to *turbo / lightning / few-step* (4-8 steps at CFG 1). Flux schnell and Z-Image Turbo are recognised on their own; a turbo LoRA cannot be seen from the model.
 - **Quality:** `fast` ~0.6x the steps, `balanced` the model's usual count, `best` = 1.5x the steps on SD/SDXL or a second pass at 1.33x resolution on Flow Matching (~1.7x the time).
@@ -71,15 +83,6 @@ Then, only if needed:
 - **img2img:** lower `denoise`.
 
 Use the model's native resolution (about 1 MP for Flux, Krea 2, Qwen, SDXL). Nothing in a sampler recovers what a 512x512 canvas cannot hold - see the first comparison below.
-
-### Which node?
-
-| Node | For | You set |
-|:--|:--|:--|
-| **DDRK Omega Auto (one-click)** | Everyone. Plug in and queue | nothing; optionally quality, turbo mode, steps/CFG overrides |
-| **DDRK Omega Lite** | Your own steps and CFG, two validated dials | steps, CFG, quality, character |
-| **DDRK Omega Unified KSampler (advanced)** | Every control: schedules, integrators, SDE, churn, restarts, enhancers, second pass, telemetry | everything |
-| **DDRK Omega Sampler / Scheduler** | SamplerCustom / SamplerCustomAdvanced graphs | SAMPLER / SIGMAS objects |
 
 All nodes live under **sampling → DDRK Omega**.
 
@@ -657,12 +660,7 @@ Open an [issue](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/issues) with th
 
 ---
 
-<div align="center">
-
-**MIT License**
-
-</div>
-*«One sampler to rule them all — from Flux to SDXL.»*
-
-
-
+<p align="center">
+  <a href="#ddrk-omega-sampler"><img src="logo.png" width="64" alt="Back to top"></a><br>
+  <a href="LICENSE">MIT License</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/HVOSTOVSKY">HVOSTOVSKY</a>
+</p>
