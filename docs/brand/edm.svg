@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="378" viewBox="0 0 960 378" role="img" aria-labelledby="title">
+<title id="title">EDM · Median RMSE by solver and evaluation budget · 12 trials per point</title>
+<defs><linearGradient id="sky" x2="1" y2=".5"><stop stop-color="#070f23"/><stop offset="1" stop-color="#11273a"/></linearGradient></defs>
+<rect width="960" height="378" rx="22" fill="url(#sky)"/>
+<g font-family="DejaVu Sans, Arial, sans-serif" fill="#eff6ff">
+<text x="32" y="42" font-size="23" font-weight="bold" text-anchor="start" fill="#55f3d2">EDM   /   Angle</text>
+<text x="925" y="41" font-size="17" font-weight="normal" text-anchor="end" fill="#b6cce1">Median RMSE   ↓    ·    12 runs per point</text>
+<path d="M110 80 H715" fill="none" stroke="#33495d" stroke-width="1" stroke-linecap="round"/>
+<text x="90" y="86" font-size="17" font-weight="normal" text-anchor="end" fill="#b6cce1">0.1</text>
+<path d="M110 193 H715" fill="none" stroke="#33495d" stroke-width="1" stroke-linecap="round"/>
+<text x="90" y="199" font-size="17" font-weight="normal" text-anchor="end" fill="#b6cce1">0.01</text>
+<path d="M110 306 H715" fill="none" stroke="#33495d" stroke-width="1" stroke-linecap="round"/>
+<text x="90" y="312" font-size="17" font-weight="normal" text-anchor="end" fill="#b6cce1">0.001</text>
+<text x="130" y="349" font-size="17" font-weight="normal" text-anchor="middle" fill="#b6cce1">15</text>
+<text x="222" y="349" font-size="17" font-weight="normal" text-anchor="middle" fill="#b6cce1">19</text>
+<text x="360" y="349" font-size="17" font-weight="normal" text-anchor="middle" fill="#b6cce1">25</text>
+<text x="682" y="349" font-size="17" font-weight="normal" text-anchor="middle" fill="#b6cce1">39</text>
+<text x="735" y="349" font-size="17" font-weight="normal" text-anchor="start" fill="#b6cce1">model calls</text>
+<path d="M130 89.4 L222 123.08 L360 167.46 L682 220.25" fill="none" stroke="#ffc170" stroke-width="4" stroke-linecap="round"/>
+<circle cx="130" cy="89.4" r="6" fill="#ffc170" stroke="#0f1a2a" stroke-width="2"/>
+<circle cx="222" cy="123.08" r="6" fill="#ffc170" stroke="#0f1a2a" stroke-width="2"/>
+<circle cx="360" cy="167.46" r="6" fill="#ffc170" stroke="#0f1a2a" stroke-width="2"/>
+<circle cx="682" cy="220.25" r="6" fill="#ffc170" stroke="#0f1a2a" stroke-width="2"/>
+<path d="M767 128 h31" fill="none" stroke="#ffc170" stroke-width="4" stroke-linecap="round"/>
+<circle cx="782" cy="128" r="6" fill="#ffc170" stroke="#0f1a2a" stroke-width="2"/>
+<text x="814" y="135" font-size="20" font-weight="bold" text-anchor="start" fill="#ffc170">Heun</text>
+<path d="M130 163.12 L222 183.38 L360 211.52 L682 257.69" fill="none" stroke="#c8a5fe" stroke-width="4" stroke-linecap="round"/>
+<circle cx="130" cy="163.12" r="6" fill="#c8a5fe" stroke="#0f1a2a" stroke-width="2"/>
+<circle cx="222" cy="183.38" r="6" fill="#c8a5fe" stroke="#0f1a2a" stroke-width="2"/>
+<circle cx="360" cy="211.52" r="6" fill="#c8a5fe" stroke="#0f1a2a" stroke-width="2"/>
+<circle cx="682" cy="257.69" r="6" fill="#c8a5fe" stroke="#0f1a2a" stroke-width="2"/>
+<path d="M767 183 h31" fill="none" stroke="#c8a5fe" stroke-width="4" stroke-linecap="round"/>
+<circle cx="782" cy="183" r="6" fill="#c8a5fe" stroke="#0f1a2a" stroke-width="2"/>
+<text x="814" y="190" font-size="20" font-weight="bold" text-anchor="start" fill="#c8a5fe">HC2</text>
+<path d="M130 203.8 L222 233.84 L360 272.12 L682 303.78" fill="none" stroke="#55f3d2" stroke-width="4" stroke-linecap="round"/>
+<circle cx="130" cy="203.8" r="6" fill="#55f3d2" stroke="#0f1a2a" stroke-width="2"/>
+<circle cx="222" cy="233.84" r="6" fill="#55f3d2" stroke="#0f1a2a" stroke-width="2"/>
+<circle cx="360" cy="272.12" r="6" fill="#55f3d2" stroke="#0f1a2a" stroke-width="2"/>
+<circle cx="682" cy="303.78" r="6" fill="#55f3d2" stroke="#0f1a2a" stroke-width="2"/>
+<path d="M767 238 h31" fill="none" stroke="#55f3d2" stroke-width="4" stroke-linecap="round"/>
+<circle cx="782" cy="238" r="6" fill="#55f3d2" stroke="#0f1a2a" stroke-width="2"/>
+<text x="814" y="245" font-size="20" font-weight="bold" text-anchor="start" fill="#55f3d2">HC3</text>
+</g>
+</svg>

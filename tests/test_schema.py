@@ -148,3 +148,47 @@ def test_every_node_is_findable(S):
         assert cls.CATEGORY.startswith("sampling/DDRK Omega"), key
         assert getattr(cls, "DESCRIPTION", ""), key
         assert S.NODE_DISPLAY_NAME_MAPPINGS[key].startswith("DDRK"), key
+
+
+def test_comparison_is_paired(S):
+    """Both output images must come from one graph with only the schedule changed."""
+    from types import SimpleNamespace
+
+    import torch
+
+    path = next(p for p in _workflows() if "Compare" in os.path.basename(p))
+    with open(path, encoding="utf-8") as stream:
+        graph = json.load(stream)
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    links = {lid: (src, slot) for lid, src, slot, *_ in graph["links"]}
+
+    def source(node, name):
+        link = next(p["link"] for p in node["inputs"] if p["name"] == name)
+        return links[link]
+
+    def parent(node, name):
+        return nodes[source(node, name)[0]]
+
+    saves = [n for n in nodes.values() if n["type"] == "SaveImage"]
+    assert len(saves) == 2 and saves[0]["widgets_values"] != saves[1]["widgets_values"]
+    a, b = [parent(n, "images") for n in saves]
+    assert source(a, "vae") == source(b, "vae")
+    a, b = parent(a, "samples"), parent(b, "samples")
+    assert a["type"] == b["type"] == "SamplerCustom"
+    assert a["widgets_values"] == b["widgets_values"] == [True, 5050, "fixed", 6]
+    for port in ("model", "positive", "negative", "sampler", "latent_image"):
+        assert source(a, port) == source(b, port)
+    assert parent(a, "sampler")["widgets_values"][0] == "hc3"
+    model = SimpleNamespace(get_model_object=lambda _: SimpleNamespace(
+        sigma_min=torch.tensor(0.029), sigma_max=torch.tensor(14.61)))
+    grids = {}
+    for node in (a, b):
+        schedule = parent(node, "sigmas")
+        assert source(schedule, "model") == source(node, "model")
+        cls = S.NODE_CLASS_MAPPINGS[schedule["type"]]
+        kwargs = dict(zip(_widgets(cls), schedule["widgets_values"]))
+        sigmas, = cls().get_sigmas(model, **kwargs)
+        assert len(sigmas) == 26 and sigmas[-1] == 0
+        assert torch.all(sigmas[:-1] > sigmas[1:])
+        grids[kwargs["scheduler_type"]] = sigmas
+    assert not torch.allclose(grids["ddrk_edm_karras"], grids["ddrk_edm_angle"])

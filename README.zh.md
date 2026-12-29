@@ -1,31 +1,27 @@
 ![DDRK Omega Sampler for ComfyUI](docs/brand/omega.webp)
 
-[English](README.md) · [Русский](README.ru.md) · [日本語](README.ja.md) · **简体中文**
+[English](README.md) · [Русский](README.ru.md) · [日本語](README.ja.md) · **简体中文**　　[![Tests](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/actions/workflows/tests.yml/badge.svg?branch=ddrk_omega)](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/actions/workflows/tests.yml)
 
-# DDRK Omega Sampler
+**[下载 1.12.0](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip)**　·　[使用指南](docs/guide.zh.md)　·　[节点参考](docs/reference.zh.md)　·　[图片对比](docs/validation.zh.md)
 
 **DDRK Omega 是一套适用于 ComfyUI 的采样节点。** 在 SDXL 和 FLUX 之间切换时，你是否也得重新查一遍步数、CFG 和噪声调度？DDRK 可以根据模型选择一组初始参数，并显示实际采用的设置。
 
 DDRK 支持 **Flow Matching** 和 **EDM**。试用新模型时，先用 **Auto** 生成一张图。满意后可以沿用这组参数，也可以切换到 **Unified KSampler**，手动调整求解器、按蒙版局部重绘，或在更高分辨率下进行二次采样。
 
-## 采样器如何影响画面？
-
-采样器决定了从噪声逐步生成图像的过程。同样是 10 步，分配方式不同，发丝的细节甚至整个构图都可能发生变化。DDRK 的 **HC3** 根据模型之前的预测修正下一步，在预测趋势不一致时减弱修正。通常每步只需调用一次模型。
-
-想看看实际效果，可以先看[相同种子的图片对比](docs/validation.zh.md)。更多细节请参考[工作流连接指南](docs/guide.zh.md)和[参数手册](docs/reference.zh.md)。
-
-**[Auto · 文生图](example_workflows/DDRK%20Omega%20Auto%20-%20text%20to%20image.json)**　·　[SamplerCustom · 进阶工作流](example_workflows/DDRK%20Omega%20-%20SamplerCustom%20%28advanced%29.json)
-
 ## 首次运行
 
-1. 按下方说明安装 DDRK，在 ComfyUI 打开 Auto 工作流并选择本地检查点。
-2. 将 `steps` 和 `cfg` 保持为 **0**，把 `settings` 接到 **Preview Any**。
-3. 运行工作流，确认模型类型、步数、CFG 和调度方案。
+1. 将 [ZIP](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip) 解压到 `ComfyUI/custom_nodes/`，然后重启 ComfyUI。
+2. 在 ComfyUI 中打开 [Auto 工作流](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Auto.json)，选择标准 SDXL 检查点。
+3. 保持 `steps` 和 `cfg` 为 **0**，运行后查看 **Preview Any**。
+
+[![SDXL → DDRK Omega Auto → VAE Decode + Preview Any](docs/brand/auto.svg)](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Auto.json)
+
+用 [Karras 和 Angle 对比工作流](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Compare.json) 查看调度差异。两路均使用 HC3、种子 5050、25 步和 CFG 6。
 
 <details>
 <summary>安装与更新</summary>
 
-首次安装时在 ComfyUI 根目录执行以下命令。
+通过 Git 安装时，从 ComfyUI 目录运行以下命令。请勿同时安装 ZIP 版。
 
 ```bash
 git clone https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler.git custom_nodes/ddrk-omega-sampler
@@ -34,6 +30,24 @@ git clone https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler.git custom_nodes/ddrk
 使用 `git -C custom_nodes/ddrk-omega-sampler pull --ff-only` 更新此副本。重启 ComfyUI 并搜索 **DDRK Omega Auto**。
 
 </details>
+
+## 1.12.0 新功能
+
+新模式需手动选择。已保存工作流的调度方案保持不变。
+
+| 用途 | 起点 |
+| --- | --- |
+| 加速版 MOSS | Auto → `MOSS Image / short run` · HC3 · 10 步 · CFG 2.5 |
+| Qwen Image 2.1 Turbo | Auto → `Qwen Image 2.1 Turbo` · Euler · 8 步 · CFG 1 · 完整去噪 |
+| Flow Matching · Tail / Sqrt | 保留 beta 前段或重新分配全部步数 |
+| EDM · Angle | 在自己的模型上与 Karras 对比 |
+| Inpainting | 最终 σ = 0 时恢复静态蒙版为零处的潜空间单元。 |
+
+## 采样器如何影响画面？
+
+采样器决定了从噪声逐步生成图像的过程。同样是 10 步，分配方式不同，发丝的细节甚至整个构图都可能发生变化。DDRK 的 **HC3** 根据模型之前的预测修正下一步，在预测趋势不一致时减弱修正。通常每步只需调用一次模型。
+
+**[Auto · 文生图](example_workflows/DDRK%20Omega%20Auto%20-%20text%20to%20image.json)**　·　[SamplerCustom · 进阶工作流](example_workflows/DDRK%20Omega%20-%20SamplerCustom%20%28advanced%29.json)
 
 <details>
 <summary>如何选择节点？</summary>

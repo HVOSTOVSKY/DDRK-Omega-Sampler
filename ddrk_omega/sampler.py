@@ -1,5 +1,5 @@
 """
-DDRK Omega Sampler v1.11.1
+DDRK Omega Sampler v1.12.0
 ComfyUI | Flow Matching + EDM Universal Sampler
 https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler
 """

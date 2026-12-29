@@ -1,6 +1,6 @@
 {
   "id": "0dd4c0de-0000-0000-0000-0000000a0710",
-  "revision": 0,
+  "revision": 1,
   "last_node_id": 8,
   "last_link_id": 10,
   "nodes": [
@@ -215,8 +215,8 @@
         "Node name for S&R": "DDRKOmegaAutoNode"
       },
       "widgets_values": [
-        0,
-        "randomize",
+        5050,
+        "fixed",
         "balanced",
         "auto",
         0,

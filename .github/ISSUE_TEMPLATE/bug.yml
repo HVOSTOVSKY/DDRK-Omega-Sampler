@@ -1,0 +1,41 @@
+name: Report a bug
+description: Reproduce an error, a mask problem or a change in a saved workflow.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You can write in English, Русский, 日本語 or 简体中文.
+        This report is public. Remove tokens, personal paths, private prompts and image metadata before sharing files.
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What happened?
+      description: What did you expect? If this used to work, include the last working version.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Smallest way to reproduce
+      description: Start with Auto or the comparison graph if possible. List the changes needed to see the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Versions and settings
+      value: |
+        DDRK and ComfyUI versions:
+        OS, GPU, PyTorch:
+        Model family and variant:
+        Node, solver and schedule:
+        Steps, CFG, seed, dimensions:
+        Mask, denoise or second pass:
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Relevant log or Preview Any output
+      render: text

@@ -59,7 +59,7 @@ Euler、2 次 HC2、HC3 は通常 1 ステップ 1 回、Heun は最大 2 回、
 
 **EDM** · `ddrk_edm_karras` (ρ = 7) · `ddrk_edm_simple` (exp) · `ddrk_edm_poly` (二次式)
 
-## 実験的なスケジュール · Git 版
+## 実験的なスケジュール · 1.12.0
 
 Unified では `smart_defaults=false` にして `scheduler_type` を選びます。SamplerCustom では Scheduler から選択できます。既存の Auto と Lite のスケジュールは変わりません。
 

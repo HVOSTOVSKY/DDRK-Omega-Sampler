@@ -1,31 +1,27 @@
 ![DDRK Omega Sampler for ComfyUI](docs/brand/omega.webp)
 
-[English](README.md) · [Русский](README.ru.md) · **日本語** · [简体中文](README.zh.md)
+[English](README.md) · [Русский](README.ru.md) · **日本語** · [简体中文](README.zh.md)　　[![Tests](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/actions/workflows/tests.yml/badge.svg?branch=ddrk_omega)](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/actions/workflows/tests.yml)
 
-# DDRK Omega Sampler
+**[ダウンロード 1.12.0](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip)**　·　[使い方](docs/guide.ja.md)　·　[ノード一覧](docs/reference.ja.md)　·　[画像比較](docs/validation.ja.md)
 
 **DDRK Omega は ComfyUI 用のサンプラーノード集です。** SDXL と FLUX を使い分けるたびに、ステップ数や CFG、ノイズスケジュールを調べ直していませんか？ DDRK はモデルに合わせて初期設定を選び、実際に使った値を表示します。
 
 **Flow Matching** と **EDM** に対応しています。新しいモデルはまず **Auto** で試せます。気に入った設定をそのまま使うことも、**Unified KSampler** に移って積分器を調整したり、マスクで一部を描き直したり、高解像度で再処理したりすることもできます。
 
-## 画像はどう変わる？
-
-サンプラーはノイズから画像を生成する道筋を決めます。同じ 10 ステップでも配分を変えると、髪の細部だけでなく構図まで変わることがあります。DDRK の **HC3** は過去の予測から次のステップを補正し、予測の傾向が食い違うと補正を弱めます。通常は 1 ステップにつき 1 回のモデル評価で動作します。
-
-[同じシードでの画像比較](docs/validation.ja.md)で違いを確認できます。詳しくは[接続ガイド](docs/guide.ja.md)と[設定リファレンス](docs/reference.ja.md)をご覧ください。
-
-**[Auto · テキストから画像を生成](example_workflows/DDRK%20Omega%20Auto%20-%20text%20to%20image.json)**　·　[SamplerCustom · 応用編](example_workflows/DDRK%20Omega%20-%20SamplerCustom%20%28advanced%29.json)
-
 ## はじめての生成
 
-1. 下記の手順で DDRK を導入し、ComfyUI で Auto のワークフローを開いて手元のチェックポイントを選びます。
-2. `steps` と `cfg` は **0** のまま、`settings` を **Preview Any** につなぎます。
-3. 実行して、モデルの系統、ステップ数、CFG、スケジュールを確認します。
+1. [ZIP](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip) を `ComfyUI/custom_nodes/` に展開し、ComfyUI を再起動します。
+2. ComfyUI で [Auto の JSON](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Auto.json) を開き、標準の SDXL チェックポイントを選びます。
+3. `steps` と `cfg` は **0** のまま実行し、**Preview Any** を確認します。
+
+[![SDXL → DDRK Omega Auto → VAE Decode + Preview Any](docs/brand/auto.svg)](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Auto.json)
+
+[Karras と Angle の比較](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Compare.json)では、両方とも HC3、シード 5050、25 ステップ、CFG 6 でスケジュールだけを変えます。
 
 <details>
 <summary>導入と更新</summary>
 
-ComfyUI のルートで初回のみ実行します。
+Git で導入する場合は ComfyUI ディレクトリで実行します。ZIP 版との二重インストールは避けてください。
 
 ```bash
 git clone https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler.git custom_nodes/ddrk-omega-sampler
@@ -34,6 +30,24 @@ git clone https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler.git custom_nodes/ddrk
 更新には `git -C custom_nodes/ddrk-omega-sampler pull --ff-only` を使います。ComfyUI を再起動し、**DDRK Omega Auto** を検索してください。
 
 </details>
+
+## 1.12.0 の変更点
+
+新しい設定は手動で選択します。保存済みのスケジュールは変わりません。
+
+| 用途 | 推奨設定 |
+| --- | --- |
+| 高速版 MOSS | Auto → `MOSS Image / short run` · HC3 · 10 ステップ · CFG 2.5 |
+| Qwen Image 2.1 Turbo | Auto → `Qwen Image 2.1 Turbo` · Euler · 8 ステップ · CFG 1 · 完全なデノイズ |
+| Flow Matching · Tail / Sqrt | beta の序盤を保つか、全体を再配分 |
+| EDM · Angle | 手元のモデルで Karras と比較 |
+| Inpainting | 最終 σ = 0 で静的マスクが 0 の潜在セルを復元します。 |
+
+## 画像はどう変わる？
+
+サンプラーはノイズから画像を生成する道筋を決めます。同じ 10 ステップでも配分を変えると、髪の細部だけでなく構図まで変わることがあります。DDRK の **HC3** は過去の予測から次のステップを補正し、予測の傾向が食い違うと補正を弱めます。通常は 1 ステップにつき 1 回のモデル評価で動作します。
+
+**[Auto · テキストから画像を生成](example_workflows/DDRK%20Omega%20Auto%20-%20text%20to%20image.json)**　·　[SamplerCustom · 応用編](example_workflows/DDRK%20Omega%20-%20SamplerCustom%20%28advanced%29.json)
 
 <details>
 <summary>どのノードを使う？</summary>

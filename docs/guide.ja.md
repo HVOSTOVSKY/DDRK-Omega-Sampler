@@ -8,6 +8,12 @@
 
 ComfyUI と同じ Python 環境と依存パッケージを使います。先に `custom_nodes` を確認し、導入済みなら元の方法で更新します。複数のコピーが同じ名前を登録する場合があります。
 
+**[ダウンロード 1.12.0 · ZIP](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip)**
+
+アーカイブを `ComfyUI/custom_nodes/` に展開します。`custom_nodes/ddrk-omega-sampler/__init__.py` を確認して ComfyUI を再起動します。Git で導入済みの場合は既存のコピーを更新してください。
+
+**Git**
+
 ```bash
 cd ComfyUI/custom_nodes
 git clone https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler.git ddrk-omega-sampler
@@ -30,6 +36,10 @@ Auto.settings             → Preview Any
 ```
 
 動作確認には SDXL、1024 × 1024 の空の潜在、バッチ 1、固定シード 5050、`balanced` を使います。`steps=0` と `cfg=0` なら標準 SDXL で EDM、25 ステップ、CFG 6、HC3、Karras が目安です。設定は一つずつ変えます。
+
+### [SDXL · Karras / Angle](../example_workflows/DDRK%20Omega%20-%20Compare%20Karras%20and%20Angle.json)
+
+標準の SDXL を選びます。モデル、テキスト、潜在画像、HC3 を共有し、両方ともシード 5050、25 ステップ、CFG 6 で生成します。出力先で `DDRK_Karras` と `DDRK_Angle` を比較してください。別のシードを試す場合は両方の SamplerCustom を変更します。
 
 ## 3 · 計算量の調整
 
@@ -60,7 +70,7 @@ MOSS の短い設定は高速モデル向けの実験用です。[MOSS Image Bas
 
 Set Latent Noise Mask にマスクを接続します。白が描き直す領域、黒が保護領域です。`denoise=0.35`、`refine_scale=1` から始め、変化を強めるには denoise を上げます。全体の img2img ではマスクを省きます。VAE の復元で画素値が変わるため、背景を完全に残すにはデコード後にマスクで元画像と合成します。
 
-Git 版では σ = 0 で完了した時、整形済みの静的マスクがちょうど 0 の潜在セルを元に戻します。中間値のセルはそのままです。動的マスクのフックや途中停止では復元を行いません。
+1.12.0 以降では σ = 0 で完了した時、整形済みの静的マスクがちょうど 0 の潜在セルを元に戻します。中間値のセルはそのままです。動的マスクのフックや途中停止では復元を行いません。
 
 ## 5 · トラブル対処
 

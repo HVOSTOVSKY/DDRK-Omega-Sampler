@@ -8,6 +8,12 @@
 
 Use the Python environment that runs ComfyUI. DDRK uses its existing dependencies. Check `custom_nodes` for a previous installation first. Two copies can register the same names.
 
+**[Download 1.12.0 · ZIP](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip)**
+
+Extract the archive into `ComfyUI/custom_nodes/`. Check that `ddrk-omega-sampler/__init__.py` is directly inside that directory. Restart ComfyUI. Use one installation method per copy.
+
+**Git**
+
 ```bash
 cd ComfyUI/custom_nodes
 git clone https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler.git ddrk-omega-sampler
@@ -30,6 +36,10 @@ Auto.settings             → Preview Any
 ```
 
 For a quick check use SDXL, an empty 1024 × 1024 latent, batch 1, fixed seed 5050 and `balanced`. At `steps=0`, `cfg=0` a standard SDXL should report EDM, 25 steps, CFG 6, HC3 and Karras. Change one setting at a time.
+
+### [SDXL · Karras / Angle](../example_workflows/DDRK%20Omega%20-%20Compare%20Karras%20and%20Angle.json)
+
+Choose a standard SDXL checkpoint. The two branches share the model, text, latent and HC3 sampler. Both use seed 5050, 25 steps and CFG 6. Compare `DDRK_Karras` with `DDRK_Angle` in the output folder. To try another seed, change it in both SamplerCustom nodes.
 
 ## 3 · Choose a budget
 
@@ -60,7 +70,7 @@ The short MOSS recipe is an experiment for accelerated models. For [MOSS Image B
 
 Connect the mask to Set Latent Noise Mask. White redraws, black protects. Start at `denoise=0.35` and `refine_scale=1`. Raise denoise to allow larger changes. For whole-image img2img omit the mask node. For exact original pixels outside a mask, composite over the original after decoding. VAE reconstruction can change pixels.
 
-In the Git version, a completed pass ending at σ = 0 restores latent cells where the prepared static mask is exactly zero. Fractional cells retain the sampler result. Dynamic mask hooks and intermediate stops bypass restoration.
+Since 1.12.0, a completed pass ending at σ = 0 restores latent cells where the prepared static mask is exactly zero. Fractional cells retain the sampler result. Dynamic mask hooks and intermediate stops bypass restoration.
 
 ## 5 · Troubleshooting
 

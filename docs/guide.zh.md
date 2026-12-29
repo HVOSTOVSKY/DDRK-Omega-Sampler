@@ -8,6 +8,12 @@
 
 使用 ComfyUI 自带的 Python 环境和依赖。先检查 `custom_nodes`，若已安装则按原方式更新。两份插件可能注册相同名称。
 
+**[下载 1.12.0 · ZIP](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip)**
+
+解压到 `ComfyUI/custom_nodes/`，确认文件路径为 `custom_nodes/ddrk-omega-sampler/__init__.py`，然后重启 ComfyUI。若之前用 Git 安装，请直接更新原有副本。
+
+**Git**
+
 ```bash
 cd ComfyUI/custom_nodes
 git clone https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler.git ddrk-omega-sampler
@@ -30,6 +36,10 @@ Auto.settings             → Preview Any
 ```
 
 建议用标准 SDXL、1024 × 1024 空潜变量、批量 1、固定种子 5050 和 `balanced` 试跑。`steps=0` 和 `cfg=0` 时应显示 EDM、25 步、CFG 6、HC3 和 Karras。每次只改一个参数。
+
+### [SDXL · Karras / Angle](../example_workflows/DDRK%20Omega%20-%20Compare%20Karras%20and%20Angle.json)
+
+选择标准 SDXL。两路共用模型、文本、潜空间输入和 HC3 采样器，均使用种子 5050、25 步和 CFG 6。比较输出目录里的 `DDRK_Karras` 和 `DDRK_Angle`。换种子时请同时修改两个 SamplerCustom 节点。
 
 ## 3 · 计算量与细节
 
@@ -60,7 +70,7 @@ MOSS 短流程用于加速模型实验。[MOSS Image Base](https://huggingface.c
 
 将蒙版接入 Set Latent Noise Mask。白色重绘，黑色保留。先用 `denoise=0.35` 和 `refine_scale=1`，提高 denoise 可加大变化。整图图生图可跳过蒙版节点。VAE 重建可能改变像素，若要精确保留背景，请解码后按蒙版合成到原图。
 
-Git 版本在 σ = 0 结束时恢复处理后静态蒙版恰为零的潜空间单元。羽化边缘保留采样结果。动态蒙版钩子和中途停止会跳过恢复。
+从 1.12.0 起，在 σ = 0 结束时恢复处理后静态蒙版恰为零的潜空间单元。羽化边缘保留采样结果。动态蒙版钩子和中途停止会跳过恢复。
 
 ## 5 · 排查问题
 

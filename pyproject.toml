@@ -1,17 +1,20 @@
 [project]
 name = "ddrk-omega-sampler"
-description = "One-click universal sampler for ComfyUI: Flow Matching + EDM, the HC3 integrator (third order at one model call per step, self-damping at high CFG), automatic per-model settings"
-version = "1.11.1"
+description = "ComfyUI sampling nodes for Flow Matching and EDM. Auto picks steps, CFG and a schedule. Tune HC3, inpainting and two-pass generation or build a custom sampler."
+version = "1.12.0"
 license = { file = "LICENSE" }
 dependencies = []
 
 [project.urls]
 Repository = "https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler"
+Documentation = "https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/blob/ddrk_omega/docs/guide.md"
+"Bug Tracker" = "https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/issues"
 
 [tool.comfy]
 PublisherId = "hvostovsky"
 DisplayName = "DDRK Omega Sampler"
-Icon = "https://raw.githubusercontent.com/HVOSTOVSKY/DDRK-Omega-Sampler/main/logo.png"
+Icon = "https://raw.githubusercontent.com/HVOSTOVSKY/DDRK-Omega-Sampler/ddrk_omega/docs/brand/icon.png"
+Banner = "https://raw.githubusercontent.com/HVOSTOVSKY/DDRK-Omega-Sampler/ddrk_omega/docs/brand/banner.jpg"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

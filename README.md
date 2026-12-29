@@ -1,31 +1,27 @@
 ![DDRK Omega Sampler for ComfyUI](docs/brand/omega.webp)
 
-**English** · [Русский](README.ru.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
+**English** · [Русский](README.ru.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)　　[![Tests](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/actions/workflows/tests.yml/badge.svg?branch=ddrk_omega)](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/actions/workflows/tests.yml)
 
-# DDRK Omega Sampler
+**[Download 1.12.0](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip)**　·　[User guide](docs/guide.md)　·　[Node reference](docs/reference.md)　·　[Image comparisons](docs/validation.md)
 
 **DDRK Omega is a set of sampler nodes for ComfyUI.** If you switch between models like SDXL and FLUX, you’ve probably had to look up the right step count, CFG and noise schedule again. DDRK can make that first choice for you and show exactly what it picked.
 
 It supports both **Flow Matching** and **EDM**. Start with **Auto** to try a checkpoint. Once you like a result, you can keep those settings or move to **Unified KSampler** to tune the solver, edit a masked region or add a second pass at a higher resolution.
 
-## What changes in the image?
-
-The sampler decides how to move from noise to an image. With a limited number of steps, spending more of them on fine details can also change the composition. DDRK’s **HC3** uses previous model predictions to estimate the next step and backs off when they disagree. It normally takes one model evaluation per step.
-
-Curious what that looks like? [Compare images made with the same seed](docs/validation.md), [wire your first graph](docs/guide.md) or [look up a specific control](docs/reference.md).
-
-**[Auto · text to image](example_workflows/DDRK%20Omega%20Auto%20-%20text%20to%20image.json)**　·　[SamplerCustom · advanced graph](example_workflows/DDRK%20Omega%20-%20SamplerCustom%20%28advanced%29.json)
-
 ## First run
 
-1. Install DDRK below and open the Auto workflow in ComfyUI. Select your local checkpoint.
-2. Leave `steps` and `cfg` at **0**. Connect `settings` to **Preview Any**.
-3. Queue the graph. Check the family, steps, CFG and schedule before changing anything.
+1. Extract the [ZIP](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip) into `ComfyUI/custom_nodes/` and restart ComfyUI.
+2. Open [DDRK-Auto.json](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Auto.json) in ComfyUI and choose a standard SDXL checkpoint.
+3. Keep `steps` and `cfg` at **0**. Run once and look at **Preview Any**.
+
+[![SDXL → DDRK Omega Auto → VAE Decode + Preview Any](docs/brand/auto.svg)](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Auto.json)
+
+Want to see what a schedule changes? Try the [Karras vs Angle workflow](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Compare.json). Both branches use HC3, seed 5050, 25 steps and CFG 6.
 
 <details>
 <summary>Install or update</summary>
 
-From the ComfyUI directory, run once
+For a Git installation, run this from the ComfyUI directory. If you already installed the ZIP, keep only one copy.
 
 ```bash
 git clone https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler.git custom_nodes/ddrk-omega-sampler
@@ -34,6 +30,24 @@ git clone https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler.git custom_nodes/ddrk
 Update this clone with `git -C custom_nodes/ddrk-omega-sampler pull --ff-only`. Restart ComfyUI and search for **DDRK Omega Auto**.
 
 </details>
+
+## What’s new in 1.12.0
+
+These presets are opt-in. Saved workflows keep their schedules.
+
+| Use case | Where to start |
+| --- | --- |
+| Accelerated MOSS | Auto → `MOSS Image / short run` · HC3 · 10 steps · CFG 2.5 |
+| Qwen Image 2.1 Turbo | Auto → `Qwen Image 2.1 Turbo` · Euler · 8 steps · CFG 1 · full denoise |
+| Flow Matching · Tail / Sqrt | Keep early beta steps or redistribute the entire run |
+| EDM · Angle | Compare against Karras on your own checkpoint |
+| Inpainting | At final σ = 0 the sampler restores latent cells where the static mask is zero. |
+
+## What changes in the image?
+
+The sampler decides how to move from noise to an image. With a limited number of steps, spending more of them on fine details can also change the composition. DDRK’s **HC3** uses previous model predictions to estimate the next step and backs off when they disagree. It normally takes one model evaluation per step.
+
+**[Auto · text to image](example_workflows/DDRK%20Omega%20Auto%20-%20text%20to%20image.json)**　·　[SamplerCustom · advanced graph](example_workflows/DDRK%20Omega%20-%20SamplerCustom%20%28advanced%29.json)
 
 <details>
 <summary>Which node should I use?</summary>

@@ -59,7 +59,7 @@ Lite и Auto для обычных изображений FM выбирают mo
 
 **EDM** · `ddrk_edm_karras` (ρ = 7) · `ddrk_edm_simple` (exp) · `ddrk_edm_poly` (квадратичное)
 
-## Экспериментальные расписания · версия из Git
+## Экспериментальные расписания · 1.12.0
 
 В Unified оставь `smart_defaults=false` и выбери `scheduler_type`. Для SamplerCustom те же варианты есть в Scheduler. Старые пресеты Auto и Lite сохранили свои расписания.
 

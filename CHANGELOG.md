@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.12.0 — 2026-12-29
+
+- Compare HC3 with Karras and Angle on the same SDXL seed using the new
+  [A/B workflow](example_workflows/DDRK%20Omega%20-%20Compare%20Karras%20and%20Angle.json).
+  The Auto example starts with the same fixed seed (5050). This changes
+  the example only. Existing workflows keep their settings.
+- Fix the Registry icon URL and add a banner, documentation and support links.
 
 - Add two optional beta schedules for shifted discrete flow models. Try
   `ddrk_beta_tail` to preserve the initial steps, or `ddrk_beta_sqrt` to

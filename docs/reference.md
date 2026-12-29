@@ -59,7 +59,7 @@ Lite and regular Auto FM images switch to model beta at CFG ≥ 1.5. If the sigm
 
 **EDM** · `ddrk_edm_karras` (ρ = 7) · `ddrk_edm_simple` (exp) · `ddrk_edm_poly` (quadratic)
 
-## Experimental schedules · Git version
+## Experimental schedules · 1.12.0
 
 In Unified, leave `smart_defaults=false` and choose `scheduler_type`. Scheduler exposes the same choices for SamplerCustom. Existing Auto and Lite presets keep their schedules.
 

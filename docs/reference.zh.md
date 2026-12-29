@@ -59,7 +59,7 @@ Euler、二阶 HC2 和 HC3 通常每步调用模型一次，Heun 最多两次，
 
 **EDM** · `ddrk_edm_karras` (ρ = 7) · `ddrk_edm_simple` (exp) · `ddrk_edm_poly` (二次曲线)
 
-## 实验性调度 · Git 版本
+## 实验性调度 · 1.12.0
 
 在 Unified 中保留 `smart_defaults=false` 并选择 `scheduler_type`。SamplerCustom 可通过 Scheduler 选择相同方案。原有 Auto 和 Lite 预设保持不变。
 

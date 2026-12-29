@@ -45,6 +45,10 @@ On Anima, beta helped on both seeds. Krea 2 split the result. On Illustrious HC3
 
 ## EDM · numerical comparison
 
+![Angle · HC3 < HC2 < Heun · RMSE](brand/edm.svg)
+
+*Synthetic ODEs with Angle. Each point is the median error over 12 runs at a fixed call budget. The vertical axis is logarithmic.*
+
 We used three held-out Gaussian mixture problems, CFG 1, 4, 6 and 8, and budgets of 15, 19, 25 and 39 denoiser calls. Each pair starts from the same noise and uses the same RK4 reference (2,000 steps in float64). Heun uses two calls per step except for its final Euler step. HC2 and HC3 use one. The table reports the median of the 48 pairwise percentage changes in RMSE. Negative values mean less error.
 
 | Candidate | Baseline | Lower RMSE | Median change |
