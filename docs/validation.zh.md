@@ -4,6 +4,12 @@
 
 # 对比与测试
 
+## 1.13.0 新功能 · Arc
+
+测试使用两个检查点和两条提示词，种子为 52193 和 80412，分辨率为 768 × 1024，不使用 LoRA。在模型调用次数与 Best 相同的条件下，Arc detail 相对 Balanced 的 RGB 平均绝对误差从 28.20 降至 7.04（范围 0–255）。该指标衡量相似度。本次实验未对画质进行排名。
+
+[测量数据](benchmarks/arc-detail-clean.csv) · [方法与局限](../RESEARCH.md#best-with-an-arc-tail)
+
 ## 如何解读对比图
 
 [1.11.1 数据](../abresult/results.csv)来自 Elysium 在 RTX 2070 8 GB 上的测试。每组固定提示词、种子和分辨率。RMSE 越低表示越接近指定的高计算量参考图。人物是否相像还要结合对比图判断。

@@ -4,6 +4,12 @@
 
 # Benchmarks & tests
 
+## New in 1.13.0 · Arc
+
+The study used two prompts on two checkpoints without LoRAs, with seeds 52193 and 80412 at 768 × 1024. At the same call count as Best, Arc detail reduced mean RGB distance to Balanced from 28.20 to 7.04 on a 0–255 scale. This measures similarity. The experiment did not rank image quality.
+
+[Measurements](benchmarks/arc-detail-clean.csv) · [Method and limitations](../RESEARCH.md#best-with-an-arc-tail)
+
 ## Reading the image comparisons
 
 The [1.11.1 data](../abresult/results.csv) comes from the Elysium benchmark on an RTX 2070 8 GB. Within each series the prompt, seed and resolution stayed fixed. Lower RMSE means closer to a specific high-compute rendering. It cannot tell you whether a face looks right. Inspect the sheets alongside the numbers.

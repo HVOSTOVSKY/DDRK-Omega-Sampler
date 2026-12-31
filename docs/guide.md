@@ -8,7 +8,7 @@
 
 Use the Python environment that runs ComfyUI. DDRK uses its existing dependencies. Check `custom_nodes` for a previous installation first. Two copies can register the same names.
 
-**[Download 1.12.0 · ZIP](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip)**
+**[Download 1.13.0 · ZIP](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Omega-1.13.0.zip)**
 
 Extract the archive into `ComfyUI/custom_nodes/`. Check that `ddrk-omega-sampler/__init__.py` is directly inside that directory. Restart ComfyUI. Use one installation method per copy.
 
@@ -42,6 +42,17 @@ For a quick check use SDXL, an empty 1024 × 1024 latent, batch 1, fixed seed 50
 Choose a standard SDXL checkpoint. The two branches share the model, text, latent and HC3 sampler. Both use seed 5050, 25 steps and CFG 6. Compare `DDRK_Karras` with `DDRK_Angle` in the output folder. To try another seed, change it in both SamplerCustom nodes.
 
 ## 3 · Choose a budget
+
+### New in 1.13.0 · Arc
+
+Use **best / Arc detail** to finish a Balanced composition at the original resolution. Krea 2 keeps 4 Model steps and adds 6 Arc steps. CottonMoss keeps 6 Beta steps and adds 10 Arc steps. Both use HC3 in one pass.
+
+Select a matching checkpoint with its original filename and no weight patches or LoRAs. Choose `model_type=auto / checkpoint`, `quality=best / Arc detail`, `steps=0`, `cfg=0` and `denoise=1`. Compare the three outputs using the same seed. The original Best remains available.
+
+- [Krea 2 Anime UWU Turbo INT8](../example_workflows/DDRK%20Omega%20-%20Krea%202%20Best%20study.json) · `krea2AnimeUWUTurbo_turbo10Int8.safetensors` · CFG 1
+- [CottonMoss Test Turbo](../example_workflows/DDRK%20Omega%20-%20CottonMoss%20Best%20study.json) · `CottonMoss_test_turbo.safetensors` · CFG 3
+
+### Auto / Lite
 
 | Mode | fast | balanced | best |
 | --- | --- | --- | --- |

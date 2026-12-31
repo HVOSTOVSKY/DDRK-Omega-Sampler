@@ -1,7 +1,7 @@
 [project]
 name = "ddrk-omega-sampler"
 description = "ComfyUI sampling nodes for Flow Matching and EDM. Auto picks steps, CFG and a schedule. Tune HC3, inpainting and two-pass generation or build a custom sampler."
-version = "1.12.0"
+version = "1.13.0"
 license = { file = "LICENSE" }
 dependencies = []
 

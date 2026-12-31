@@ -2,21 +2,35 @@
 
 [English](README.md) · [Русский](README.ru.md) · [日本語](README.ja.md) · **简体中文**　　[![Tests](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/actions/workflows/tests.yml/badge.svg?branch=ddrk_omega)](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/actions/workflows/tests.yml)
 
-**[下载 1.12.0](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip)**　·　[使用指南](docs/guide.zh.md)　·　[节点参考](docs/reference.zh.md)　·　[图片对比](docs/validation.zh.md)
+**[下载 1.13.0](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Omega-1.13.0.zip)**　·　[使用指南](docs/guide.zh.md)　·　[节点参考](docs/reference.zh.md)　·　[图片对比](docs/validation.zh.md)
 
 **DDRK Omega 是一套适用于 ComfyUI 的采样节点。** 在 SDXL 和 FLUX 之间切换时，你是否也得重新查一遍步数、CFG 和噪声调度？DDRK 可以根据模型选择一组初始参数，并显示实际采用的设置。
 
 DDRK 支持 **Flow Matching** 和 **EDM**。试用新模型时，先用 **Auto** 生成一张图。满意后可以沿用这组参数，也可以切换到 **Unified KSampler**，手动调整求解器、按蒙版局部重绘，或在更高分辨率下进行二次采样。
 
+## 1.13.0 新功能 · Arc
+
+**best / Arc detail** 保留 Balanced 的前半段，在原分辨率下细化画面。Krea 2 先走 4 步 Model，再走 6 步 Arc。CottonMoss 先走 6 步 Beta，再走 10 步 Arc。两者均使用 HC3，单次采样完成。
+
+[SDXL 四组对比工作流](example_workflows/DDRK%20Omega%20-%20Arc%20study%20%28SDXL%29.json) · [公式与结果](RESEARCH.md#arc-research-build)
+
+**Auto 工作流** · [Krea 2](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Krea2-Auto.json) · [CottonMoss](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-CottonMoss-Auto.json)
+
+原始网格选择 `auto / checkpoint`，混合网格选择 `auto / checkpoint + Arc`。将步数和 CFG 设为 0 即可使用预设。
+
+**比较三种 Auto 输出** · [Krea 2](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Krea2-Best.json) · [CottonMoss](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-CottonMoss-Best.json)
+
+使用支持的检查点，保留原始文件名，不加载权重补丁或 LoRA。选择 `model_type=auto / checkpoint`、`quality=best / Arc detail`、`steps=0`、`cfg=0` 和 `denoise=1`。在同一种子下比较三张图片。原版 Best 仍然可用。
+
 ## 首次运行
 
-1. 将 [ZIP](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip) 解压到 `ComfyUI/custom_nodes/`，然后重启 ComfyUI。
-2. 在 ComfyUI 中打开 [Auto 工作流](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Auto.json)，选择标准 SDXL 检查点。
+1. 将 [ZIP](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Omega-1.13.0.zip) 解压到 `ComfyUI/custom_nodes/`，然后重启 ComfyUI。
+2. 在 ComfyUI 中打开 [Auto 工作流](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Auto.json)，选择标准 SDXL 检查点。
 3. 保持 `steps` 和 `cfg` 为 **0**，运行后查看 **Preview Any**。
 
-[![SDXL → DDRK Omega Auto → VAE Decode + Preview Any](docs/brand/auto.svg)](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Auto.json)
+[![SDXL → DDRK Omega Auto → VAE Decode + Preview Any](docs/brand/auto.svg)](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Auto.json)
 
-用 [Karras 和 Angle 对比工作流](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Compare.json) 查看调度差异。两路均使用 HC3、种子 5050、25 步和 CFG 6。
+用 [Karras 和 Angle 对比工作流](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Compare.json) 查看调度差异。两路均使用 HC3、种子 5050、25 步和 CFG 6。
 
 <details>
 <summary>安装与更新</summary>
@@ -31,7 +45,7 @@ git clone https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler.git custom_nodes/ddrk
 
 </details>
 
-## 1.12.0 新功能
+## 其他预设与蒙版编辑
 
 新模式需手动选择。已保存工作流的调度方案保持不变。
 

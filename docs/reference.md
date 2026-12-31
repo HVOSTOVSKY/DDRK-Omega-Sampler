@@ -36,11 +36,11 @@ CONDITIONING → CONDITIONING. Place after the text encoder. Reset the controls 
 | `seed` | 0 | Fix for comparisons. Keep batch shape unchanged. |
 | `steps` / `cfg` | 20 / 5 | Step budget and guidance strength. Embedded guidance can be separate. |
 | `denoise` | 1.0 | Lower values use a later portion of the trajectory and retain more input structure. |
-| `integrator` | hc3 | hc3, hc2, euler, heun, rk4 or auto. See call costs below. |
+| `integrator` | hc3 | hc3, arc, hc2, euler, heun, rk4 or auto. See call costs below. |
 | `smart_defaults` | false | Selects family-specific solver, schedule and effects. Leave off for manual control. |
 | `auto_optimize` | true | Limits FM effects at low step counts. Disable for controlled comparisons. |
 
-Euler, HC2 (order 2) and HC3 normally use one model call per step. Heun uses up to two and RK4 up to four. At ≤6 steps only HC2 and HC3 avoid the Euler rule. At 7–10 EDM steps RK4 becomes Heun. Check the actual call count in telemetry.
+Euler, HC2 (order 2), HC3 and Arc normally use one model call per step. Heun uses up to two and RK4 up to four. At ≤6 steps only HC2, HC3 and Arc avoid the Euler rule. At 7–10 EDM steps RK4 becomes Heun. Check the actual call count in telemetry.
 
 ## Schedules
 
@@ -70,6 +70,26 @@ In Unified, leave `smart_defaults=false` and choose `scheduler_type`. Scheduler 
 - `ddrk_edm_angle` · EDM only. Geometric mean of Karras (ρ = 7) and a grid uniform in atan(σ / 0.5). Preserves the endpoints. Tested on synthetic ODEs only.
 
 - `ddrk_qwen21_turbo` · Use the eight [published sigmas](https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/main/model_index.json) plus terminal zero. Requires `steps=8`, `denoise=1` and `refine_scale=1`. Start with Euler and CFG 1.
+
+## Compare three Auto outputs
+
+Set `model_type=auto / checkpoint` and `quality=best / Arc detail`. Keep steps and CFG at 0 and denoise at 1. The graph shares one seed, both prompts and the input latent across Balanced, the new option and original Best.
+
+With a matching checkpoint, `best / Arc detail` locks the first 4 of 8 Model steps for Krea 2 or the first 6 of 12 Beta steps for CottonMoss. It runs the remaining 6 or 10 steps on a local Arc grid. HC3 keeps its history. This single pass uses the same resolution and call count as the checkpoint profile's original Best. The independent Arc solver is unused.
+
+In Unified or Scheduler choose `ddrk_model8_arc` (at least 8 steps) or `ddrk_beta12_arc` (at least 12). An explicit step count changes the total budget. Keep full denoise and disable refinement, smart defaults and sigma adaptation in Unified. Auto also accepts this quality with `auto` or `auto / checkpoint + Arc`, always taking the checkpoint profile's Balanced prefix. Use the plain checkpoint mode to compare all three budgets. Unmatched or patched weights produce an error for this quality.
+
+## Arc experiment
+
+Choose `auto / checkpoint` for the baseline or `auto / checkpoint + Arc` for the hybrid. Keep steps and CFG at zero to use the profile.
+
+Use `ddrk_model_arc` to start with the model grid or `ddrk_beta_arc` to start with Beta. Both keep the first half of the full schedule, rounded down, and ease into Arc. They require Flow Matching. Below four steps they keep the original grid. Partial denoising takes the end of the full schedule and may skip the shared start.
+
+**Auto** checks the architecture and loader filename for a match without weight patches. Krea 2 Anime UWU Turbo INT8 uses Model, CFG 1 and 6 / 8 / 10 calls for fast / balanced / best. CottonMoss Test Turbo uses Beta, CFG 3 and 10 / 12 / 16 calls. The Arc option changes the tail. Both use HC3 in one pass at the requested size. Check `settings` to see the decision. Unknown filenames fall back to generic Auto in the baseline mode. The hybrid requires a match. The name check does not authenticate weights.
+
+Keep `smart_defaults=false`. Test the `ddrk_arc` grid with `hc3` first, then try `arc` on the same grid. The multi-scale angular grid ignores flow shift and can alter composition. The solver limits prediction separately in each latent cell. It uses one model call per step. Both options support FM and EDM. Keep fixed turbo schedules intact. Auto and Lite are unchanged.
+
+[Four-way SDXL workflow](../example_workflows/DDRK%20Omega%20-%20Arc%20study%20%28SDXL%29.json) · [Math and results](../RESEARCH.md#arc-research-build)
 
 ## Corrections and history
 

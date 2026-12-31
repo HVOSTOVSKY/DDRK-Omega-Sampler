@@ -2,7 +2,417 @@
 
 [Quick start](README.md) · [Benchmarks](docs/validation.md) · [Reference](docs/reference.md) · [Changelog](CHANGELOG.md) · [Credits](#credits)
 
-These notes preserve the original experiments through 1.11.1. The current node settings are in the reference.
+The Arc studies cover version 1.13.0. Earlier experiments follow below. See the [node reference](docs/reference.md) for current settings.
+
+## Arc research build
+
+Use **Unified** with `smart_defaults=false`. First keep `integrator=hc3` and select
+`scheduler_type=ddrk_arc`. Then compare `integrator=arc` on that same grid.
+For Krea 2 and CottonMoss, [check the image results](#clean-checkpoint-test-in-imagine)
+before changing the grid. To preserve more of the original composition,
+try the [hybrid schedules](#hybrid-schedules).
+The [four-output SDXL workflow](example_workflows/DDRK%20Omega%20-%20Arc%20study%20%28SDXL%29.json)
+shares the prompt, input latent, seed, CFG and model. It runs four independent
+25-call trajectories. The defaults of Auto and Lite retain their published choices. A model
+trained for a fixed sequence such as Qwen Image 2.1 Turbo should keep it.
+
+### Why these nodes
+
+Write the noisy state as $x=\alpha x_0+\sigma\epsilon$, where
+$\alpha=1$ for EDM and $\alpha=1-\sigma$ for rectified flow. A Gaussian
+component of standard deviation $c$ has signal/noise angle
+$\theta_c=\operatorname{atan2}(\sigma,c\alpha)$. Its speed is
+
+$$
+\frac{d\theta_c}{d\sigma}=\frac{c}{\sigma^2+c^2\alpha^2}.
+$$
+
+With a log-uniform prior on $c$ between $L=1/8$ and $H=2$, the RMS of
+these speeds is proportional to
+
+$$
+p(\sigma)=\left[(\sigma^2+L^2\alpha^2)(\sigma^2+H^2\alpha^2)\right]^{-1/2}.
+$$
+
+These bounds are a design prior. Nothing estimates them from a checkpoint.
+We invert the integrated density in the unit-scale angle with a 2,049-point
+float64 trapezoidal table on the CPU. FM includes zero in the partition.
+EDM ends the grid at the model's positive minimum and appends zero. One
+requested step always goes directly from the maximum to zero. Flow shift,
+beta and warmup controls do not apply. A custom grid can change composition,
+especially on shifted, distilled or image-conditioned models.
+
+**Relation to earlier work.** With $q=\sigma/\alpha$ and
+$\phi=\arctan(q/L)$ this integral is proportional to the incomplete elliptic
+integral $F(\phi\mid 1-L^2/H^2)$. Thus this derivation gives an instance
+of the rescaled elliptic family in [Becker et al., Eqs. 9 and 28](https://arxiv.org/html/2611.18542v2).
+For a single scale the grid reduces to uniform angles, related to the Gaussian
+case in [Align Your Steps](https://arxiv.org/abs/2404.14507).
+The update below is separate from Zoloflow. Its convergence guarantees
+do not transfer. We make no priority or optimality claim.
+
+### Data quadrature on a bounded coordinate
+
+For the denoised estimate $D$, ComfyUI's ODE is $dx/d\sigma=(x-D)/\sigma$.
+Let $d=1/2$, $z=d\alpha/\sigma$ and $u=z/\sqrt{1+z^2}$. Since
+$dz/d\sigma=-d/\sigma^2$, integration of $x/\sigma$ over a step from
+$s$ to $t$ gives
+
+$$
+x_t=(t/s)x_s+(1-t/s)\,\mathbb E_z[D(u(z))].
+$$
+
+Here the mean is uniform over $[z_s,z_t]$. On an exact isotropic Gaussian
+of scale $d$, the clean prediction along a trajectory is affine in $u$.
+For general models, this is an interpolation hypothesis. The required moments are
+
+$$
+M_1=\frac{z_s+z_t}{\sqrt{1+z_s^2}+\sqrt{1+z_t^2}},\qquad
+M_2=1-\frac{\arctan z_t-\arctan z_s}{z_t-z_s}.
+$$
+
+The implementation uses finite ratios in $s,t$ and takes $M_1=1$ at
+$t=0$. The model never evaluates at zero. The first step holds $D$ constant.
+Each next prediction uses the last secant $r$ of $D$ with respect to $u$,
+multiplied by $M_1-u_s$. Cap this extrapolation at the magnitude of the
+last change of $D$. Once the previous secant $p$ exists, weight the update
+in each cell by
+
+$$
+\operatorname{clip}_{[0,1]}\left(\frac{2pr}{\max(p^2+r^2,10^{-12})}\right).
+$$
+
+A sign reversal suppresses prediction in that cell. This guard also acts
+on the final interval. The final correction can improve a smooth tail or
+amplify model bias on a coarse trajectory.
+
+After evaluating the next denoiser, replace the preceding prediction
+increment with an interpolating one, transporting only the difference
+into the next step. For an interval $[u_i,u_{i+1}]$ with known endpoint
+values, the linear term is $(M_1-u_i)r_i$. The quadratic term is
+
+$$
+\left[M_2-(u_i+u_{i+1})M_1+u_i u_{i+1}\right]
+\frac{r_i-r_{i-1}}{u_{i+1}-u_{i-1}}.
+$$
+
+The common factor is $1-t/s$. Drop the quadratic term on tiny gaps or
+when the older coefficient would amplify a preceding near-duplicate step.
+No history survives a restart, churn or SDE noise injection. The corrector
+has no influence on the last output through $x_s$ because $t/s=0$ then.
+The solver uses one denoiser evaluation per descending interval including
+startup and finish. HC2-specific controls and sigma adaptation do not tune
+Arc. Each restart adds intervals. Guidance can incur extra network work.
+
+This design builds on data prediction in [DPM-Solver++](https://arxiv.org/abs/2211.01095)
+and reuse of endpoint evaluations in [UniPC](https://arxiv.org/abs/2302.04867).
+[CAB](https://arxiv.org/abs/2605.16736) also corrects multistep predictions using
+existing evaluations in rectified coordinates. DDRK's experiment combines
+the two bounded-coordinate moments, local slope agreement and the explicit
+clean-endpoint limit. No general order of convergence is asserted.
+
+### Matched numerical experiment
+
+Run with the same ComfyUI environment as the tests.
+
+```sh
+OMP_NUM_THREADS=1 COMFYUI_PATH=/path/to/ComfyUI python tests/bench_arc.py arc.csv
+```
+
+The [2,208 measurements](docs/benchmarks/arc.csv) use ComfyUI v0.45.4 on CPU.
+The exploratory sweep used seed 99. This comparison uses separate seeds
+211, 607, 991 and 1607 with different component scales. The last field couples
+the four channels through a shared mixture label. CFG values are 1, 3, 6, 8
+and each solver gets 7, 8, 12, 15 or 25 denoiser calls. Heun uses $2n-1$
+calls, so it enters only the three odd budgets. The reference uses 1,280
+float64 RK4 steps in negative log sigma. Halving the reference resolution
+changed results by at most 1.29e-7 RMSE on these cases.
+
+Each entry gives **pairs with lower final latent RMSE / total** followed
+by the median paired error ratio (candidate divided by comparator).
+The default controls here are HC3 Beta on FM with shift 3, HC3 Karras on EDM.
+
+| Candidate | Comparator | Flow Matching | EDM |
+| --- | --- | --- | --- |
+| HC3 on Arc grid | HC3 on control grid | 80/80 · 0.186 | 79/80 · 0.451 |
+| Arc on Arc grid | HC3 on control grid | 80/80 · 0.180 | 77/80 · 0.461 |
+| Arc on Arc grid | HC3 on Beta Sqrt or EDM Angle | 78/80 · 0.300 | 58/80 · 0.831 |
+| Arc on Arc grid | HC3 on Arc grid | 52/80 · 0.911 | 39/80 · 1.002 |
+| Arc on control grid | HC3 on control grid | 28/80 · 1.050 | 21/80 · 1.110 |
+| Arc on Arc grid | ComfyUI Euler on Arc grid | 67/80 · 0.143 | 65/80 · 0.169 |
+| Arc on Arc grid | ComfyUI DPM++ 2M on Arc grid | 74/80 · 0.471 | 70/80 · 0.553 |
+| Arc on Arc grid | ComfyUI Heun on Arc grid | 45/48 · 0.380 | 48/48 · 0.035 |
+
+The grid explains most of the difference. On the same Arc grid the new
+solver's worst ratio versus HC3 reached 4.58 on FM (seed 607, CFG 8, 15
+calls) and 3.85 on EDM (seed 211, CFG 3, 15 calls). Both DDRK solvers
+include the existing safety clamps. Stock ComfyUI methods run unmodified.
+This compares complete sampling paths. These synthetic fields cannot
+establish image quality, prompt adherence, or superiority on real models.
+
+### A solver-specific grid we rejected
+
+We also tried concentrating steps where the bounded-coordinate predictor
+has larger curvature. In the unit-scale angle $\theta$ write
+$R_c^2=c^2\cos^2\theta+\sin^2\theta$. With $d=1/2$, the normalized prediction
+for a Gaussian of scale $c$ is
+$F_c(u)=cu/\sqrt{d^2+(c^2-d^2)u^2}$. Weighting the relative state error term
+$|F_c(u)F_c''(u)|\,(du/d\theta)^2$ by the first-order step factor
+$|d\log(\sigma/\alpha)/d\theta|$ gives
+
+$$
+K_c=\frac{3c^2|c^2-d^2|\sin\theta\cos\theta}{R_c^6 R_d^2}.
+$$
+
+For a cubic local residual we took the cube root of its RMS with a
+nonzero floor from the original angular speed. The resulting density in
+$\theta$ was $[(\mathbb E(c^2/R_c^4))^3+\mathbb E(K_c^2)]^{1/6}$, using
+33 log-spaced scales with trapezoidal weights. This heuristic omits
+the history limiter and the propagated error.
+
+Run `python tests/bench_arc_defect.py` in the same environment. The
+[512 measurements](docs/benchmarks/arc-defect.csv) cover four other seeds,
+CFG 1, 3, 5, 7 and budgets 8, 12, 16, 24 against a 1,024-step RK4 reference.
+At equal calls, the candidate reduced RMSE in only **95 of 256** pairs
+relative to the Arc grid. On FM the counts were 24/64 for Arc and 27/64
+for HC3. On EDM they were 15/64 and 29/64. It stays in the benchmark only.
+
+### Exact amplitude outside the design range
+
+Run `python tests/bench_arc_scale.py` to reproduce [648 scalar checks](docs/benchmarks/arc-scale.csv).
+For a centered Gaussian of standard deviation $c$ use the exact denoiser
+$D(x,\sigma)=x\alpha c^2/(\sigma^2+\alpha^2c^2)$. Start at
+$0.375\sqrt{\sigma^2+\alpha^2c^2}$ and compare to $0.375c$ at zero.
+These are deterministic probes of nine different scales from 1/32 through 8.
+At 12 calls on FM with HC3, the Arc grid reduces relative amplitude error
+at $c=1/2$ from 10.24% (model grid with shift 3) to 0.22%. At $c=8$ the
+same switch increases it from 0.51% to 23.29%. On EDM at $c=8$ it increases
+from 0.47% (Karras) to 9.87%. This is one reason to retain a model's own
+schedule. The experiment does not estimate scales of image checkpoints.
+
+### Clean checkpoint test in Imagine
+
+[Sixteen runs](docs/benchmarks/arc-clean.csv) used 768 × 1024 on an RTX 2070
+8 GB through Imagine's Engine and the installed Unified kernel. Empty
+negative prompt, no LoRA or references, neutral character, no sharpening,
+no second pass. Each prompt has one fixed seed. Each checkpoint uses
+the same text embeddings, CFG, VAE, seed and number of calls across its
+four variants. Krea 2 Anime UWU Turbo INT8 uses 8 calls and CFG 1.
+CottonMoss Test Turbo uses 12 calls and CFG 3. The two checkpoints are
+specific local variants. Results do not generalize to all Krea or MOSS models.
+
+| Checkpoint | Baseline | Observations with the Arc grid |
+| --- | --- | --- |
+| Krea 2 Anime UWU Turbo | HC3 + Model | Higher contrast, brighter reflections, less visible workshop tools. The near-black area of the workshop with HC3 went from 0.08% to 5.86%. |
+| CottonMoss Test Turbo | HC3 + Beta | Both integrators drew two violins on Arc and one on Beta. The street was darker and the rail curve changed. |
+
+Keep **Model for Krea 2** and **Beta for CottonMoss** as starting points.
+In all four checkpoint/scene pairs, switching grids moved the pixels more
+than switching solvers on a fixed grid (mean absolute RGB difference).
+The change alone says nothing about preference. These observations come
+from visual inspection without a blind panel. A model-specific failure
+on a single seed is an important counterexample to a universal claim.
+
+The first sample per checkpoint includes GPU loading. Subsequent times
+were 18.47–19.18 s on Krea and 30.72–31.57 s on CottonMoss. The second
+scene reverses the order. Single runs cannot establish a speedup.
+`seconds` excludes text encoding and VAE decode. Memory is peak PyTorch
+allocation. Near-black and near-white percentages count pixels where all
+RGB channels are respectively below 2 or above 253. The control for both
+error columns is HC3 on that checkpoint's baseline grid.
+
+Use the following prompts with the listed seeds to repeat the study.
+
+- **maker · 52193** A waist-up portrait of an adult male violin maker with curly dark hair and a short beard in a worn indigo work apron, holding a honey-colored violin upright by its neck with one hand and examining the strings. Three-quarter view, amber sunlight through a workshop window lights his face, a rack of chisels behind him, expressive eyes, rich wood grain, detailed cinematic illustration.
+- **tram · 80412** A single vintage turquoise tram approaching along curved rails on a steep cobblestone street after rain at blue hour. A bright brass headlamp, a red umbrella on the left, warm bakery windows on the right reflected in puddles, layered rooftops and a river in the distance. Wide view, precise perspective, detailed atmospheric illustration.
+
+## Hybrid schedules
+
+Choose [Krea 2 Auto](example_workflows/DDRK%20Omega%20-%20Krea%202%20Auto.json) or
+[CottonMoss Auto](example_workflows/DDRK%20Omega%20-%20CottonMoss%20Auto.json).
+Use `model_type=auto / checkpoint` to reproduce the control and
+`auto / checkpoint + Arc` for the paired hybrid. Set steps and CFG to
+zero, select balanced and keep the seed fixed. These examples use separate
+model, text encoder and VAE loaders. Only the exact local checkpoint
+filenames and corresponding classes are recognized, case-insensitive for
+the basename. Weight patches disable matching. A renamed or repacked model
+can invalidate the assumption. Neither profile identifies weights by hash.
+
+| Profile | Baseline → hybrid | CFG | Fast / balanced / best |
+| --- | --- | ---: | --- |
+| Krea 2 Anime UWU Turbo INT8 | Model → Model + Arc | 1 | 6 / 8 / 10 |
+| CottonMoss Test Turbo | Beta → Beta + Arc | 3 | 10 / 12 / 16 |
+
+The profiles select HC3 and keep the original resolution. Explicit step
+and CFG values take priority. The settings output states the match, the
+grid and the number of initial base steps. Regular Auto keeps its choices.
+Without a match, the baseline option reports a fallback to regular Auto.
+The hybrid asks for an explicit grid in Unified.
+
+### Construction
+
+Let $b_0,\ldots,b_n=0$ denote the full ComfyUI simple or Beta grid.
+Keep indices $0$ through $k=\lfloor n/2\rfloor$. Redistribute the remaining
+$m=n-k$ intervals by inverting the Arc integral **on the interval**
+$[0,b_k]$ to obtain $a_0=b_k$ through $a_m=0$. For $0\le j<m$ use
+
+$$
+t_j=j/(m-1),\quad w_j=3t_j^2-2t_j^3,\quad
+s_{k+j}=b_{k+j}+w_j(a_j-b_{k+j}),\qquad s_n=0.
+$$
+
+The weight has zero slope at both ends. This does not guarantee a uniform
+step size or exact preservation of the final composition. The last positive
+level is on the local Arc curve. The hybrid rejects nondecreasing grids and
+requires an FM table. Under four steps it returns the base grid. Img2img
+uses the end of the full grid and can omit the entire shared prefix.
+In Unified select `ddrk_model_arc` or `ddrk_beta_arc` with `smart_defaults=false`.
+The solver remains independent of the schedule.
+
+### Numerical checks
+
+Run `python tests/bench_hybrid.py hybrid.csv` with COMFYUI_PATH set.
+[160 HC3 measurements](docs/benchmarks/hybrid.csv) use the same fields
+and double precision reference as the matched experiment above. The two
+ComfyUI sampling tables use Flux shift 1.15 at eight calls and discrete
+flow shift 5 at twelve calls. We evaluated all five schedules on the same
+inputs. Values below count smaller final RMSE than the respective base and
+give the median of paired RMSE ratios. The last column restricts CFG to
+the value used for images and shows mean RMSE for base, hybrid and full Arc.
+
+| Table and starting grid | Four CFG values | Profile CFG | Mean RMSE at profile CFG |
+| --- | --- | --- | --- |
+| Krea 2 · Model | 10/16 · 0.816 | 4/4 | 0.1203 / 0.0550 / 0.0167 |
+| CottonMoss · Beta | 12/16 · 0.830 | 3/4 | 0.0836 / 0.0564 / 0.0083 |
+| CottonMoss · Model | 14/16 · 0.599 | 4/4 | 0.1640 / 0.0658 / 0.0083 |
+
+The fields contain no model weights. The smallest average error is on
+full Arc in these groups, including the setup that produced two violins.
+Numerical convergence alone cannot choose a profile for images.
+
+### Hybrid image check
+
+[The image log](docs/benchmarks/hybrid-clean.csv) covers twenty new samples
+and four earlier HC3 + Arc references. The prompts, seeds, size, text
+embeddings, VAE, guidance and clean weights match the preceding study.
+The four fresh controls reproduced the earlier final latents bit for bit.
+For each scene the actual HC3 inputs, including the input at the join,
+matched exactly in five of five states for Krea and seven of seven states
+for **both** CottonMoss comparisons.
+
+The log contains 30 rows for 24 distinct images. For CottonMoss, the
+Model, Model + Arc and Arc images have a second row comparing them with
+Model. `reference` identifies the operand. We use RGB MAE on channel values
+from 0 to 255, plus MAE after averaging colors in 16 × 16 equal blocks.
+These measure change relative to the starting grid. A small value does
+not by itself imply a better image or a better match to the prompt.
+
+| Grid | Scene | Hybrid vs base, pixel / block | Arc vs base, pixel / block |
+| --- | --- | --- | --- |
+| Krea 2 Model | maker | 6.1 / 2.5 | 49.4 / 36.2 |
+| Krea 2 Model | tram | 7.5 / 2.8 | 37.2 / 23.7 |
+| CottonMoss Beta | maker | 5.1 / 2.4 | 50.3 / 38.2 |
+| CottonMoss Beta | tram | 5.4 / 2.1 | 36.2 / 26.4 |
+| CottonMoss Model | maker | 6.1 / 2.8 | 57.2 / 46.9 |
+| CottonMoss Model | tram | 6.4 / 2.8 | 32.3 / 22.9 |
+
+Krea retained the pose, window and workshop tools. The full Arc frame
+had deeper shadows. Both CottonMoss hybrids retained one violin. The
+craftsman still looks away from the strings. Beta kept the pronounced
+rail curve from the prompt while Model gave nearly straight rails. These
+are observations from two scenes with one seed each, without a preference
+panel. Keep balanced as a starting point and compare the hybrid at the
+same budget. The fast and best trials used the base schedules only.
+More steps can change the initial composition. No consistent advantage
+for best appeared on these scenes.
+
+## Best with an Arc tail
+
+In Auto choose `auto / checkpoint`, steps 0, CFG 0 and denoise 1.
+Use the [Krea 2 graph](example_workflows/DDRK%20Omega%20-%20Krea%202%20Best%20study.json)
+or [CottonMoss graph](example_workflows/DDRK%20Omega%20-%20CottonMoss%20Best%20study.json).
+The three Auto branches share the model, both conditionings, seed, input
+latent and VAE. They save separate files and show the settings used.
+
+| Profile | Balanced | Original Best | New `best / Arc detail` |
+| --- | --- | --- | --- |
+| Krea 2 · CFG 1 | 8 Model | 10 Model | 4 of 8 Model, then 6 Arc |
+| CottonMoss · CFG 3 | 12 Beta | 16 Beta | 6 of 12 Beta, then 10 Arc |
+
+The starting schedule always has the **Balanced** length $n$. Let $k=n/2$,
+$b$ be that schedule, $N$ the chosen total and $a$ a local Arc schedule
+of $N-k$ intervals spanning $[b_k,0]$. The grid is
+
+$$
+(b_0,\ldots,b_k, a_1,\ldots,a_{N-k}),\quad a_0=b_k.
+$$
+
+All calls beyond the fixed prefix use Arc spacing. Neither the original
+Best grid nor its midpoint enters the construction. The join appears
+exactly once. HC3 carries its history through the join in the same pass.
+There is no upscaling, second denoising run or image sharpening. The
+integrator is HC3 throughout, including the Arc section.
+
+Use `ddrk_model8_arc` or `ddrk_beta12_arc` in Unified or Scheduler.
+Explicit totals can extend the tail, with a minimum of 8 or 12 respectively.
+Full denoise is required in Auto and Unified since taking just the end of
+the grid would discard the shared start. Auto requires one of the clean
+profiles described above. Select `auto / checkpoint` for the two controls.
+Regular `auto` without a checkpoint profile can use different steps or CFG
+and its generic Best can add an upscale pass.
+
+### Matched numerical check
+
+Run `python tests/bench_hybrid.py --detail result.csv` with COMFYUI_PATH set.
+[96 synthetic runs](docs/benchmarks/arc-detail.csv) reuse the four fields
+and four CFG values from the hybrid experiment. All 32 Balanced results
+reproduced exactly. At equal cost the new schedule reduced final RMSE
+against the reference in 15 of 16 comparisons on the Krea table (median
+error ratio 0.457) and 16 of 16 on the MOSS table (0.229). For seed 991 at
+CFG 8 on the Krea table the error increased from 0.06115 to 0.06732.
+At the profile CFG, each table had four wins in four cases. These fields
+only check integration error. See the image comparisons below for visual
+effects on two real checkpoints.
+
+### Twelve images at 768 × 1024
+
+[Image measurements](docs/benchmarks/arc-detail-clean.csv) use the same
+two prompts and seeds as the clean checkpoint study above, with cached
+text conditioning, no adapters or references, and no negative prompt.
+All twelve images were sampled through Auto. The eight Balanced and
+original Best latents reproduced the previous series bit for bit. For
+both prompts the actual HC3 inputs matched Balanced at all five recorded
+states through the Krea join and all seven through the CottonMoss join.
+The next state differed in each case. The original Best shared the initial
+noise and diverged immediately on all four comparisons.
+
+| Profile · prompt | RGB MAE to Balanced, new / old | Block MAE, new / old | Seconds, new / old |
+| --- | ---: | ---: | ---: |
+| Krea · maker | 6.70 / 30.19 | 2.52 / 16.23 | 22.85 / 23.63 |
+| Krea · tram | 8.91 / 19.64 | 2.62 / 8.14 | 23.21 / 23.13 |
+| CottonMoss · maker | 5.74 / 35.93 | 2.89 / 19.74 | 42.75 / 41.95 |
+| CottonMoss · tram | 6.81 / 27.05 | 2.69 / 10.33 | 42.53 / 42.63 |
+
+MAE uses 0–255 channels and the same 16 × 16 block averaging as above.
+The mean across four model and scene pairs went from 28.20 to 7.04 for RGB and from
+13.61 to 2.68 for block colors. This measures similarity to Balanced.
+The luma gradient column averages absolute neighbor differences along
+both axes using 0.2126 R + 0.7152 G + 0.0722 B. Contrast, artifacts and
+texture can all increase that measure. No preference test was conducted.
+
+On Krea the new option preserved the gaze and the green awning and made
+freckles and paving more prominent. The driver became darker. On MOSS
+the shirt stayed blue and the hand kept its placement. Original Best
+changed both and added visible rail fasteners in the street. The new
+schedule preserved the original track layout but did little to improve
+the portrait or correct the gaze. Prefer the new mode for a similar
+composition, Balanced for a quick pass and original Best for variation.
+
+Timing on an RTX 2070 includes instrumentation and excludes text encoding
+and VAE decoding. The runs marked warmup include model loading. This
+includes CottonMoss tram Balanced, whose interrupted sampling was repeated
+from its seed. Equal-call comparisons above use warmed runs. One measured
+run per cell provides no evidence of a consistent speed difference.
 
 ## Measured on images (1.11.1)
 

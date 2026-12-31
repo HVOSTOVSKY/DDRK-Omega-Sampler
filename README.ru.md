@@ -2,21 +2,35 @@
 
 [English](README.md) · **Русский** · [日本語](README.ja.md) · [简体中文](README.zh.md)　　[![Tests](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/actions/workflows/tests.yml/badge.svg?branch=ddrk_omega)](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/actions/workflows/tests.yml)
 
-**[Скачать 1.12.0](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip)**　·　[Руководство](docs/guide.ru.md)　·　[Настройки нод](docs/reference.ru.md)　·　[Сравнение картинок](docs/validation.ru.md)
+**[Скачать 1.13.0](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Omega-1.13.0.zip)**　·　[Руководство](docs/guide.ru.md)　·　[Настройки нод](docs/reference.ru.md)　·　[Сравнение картинок](docs/validation.ru.md)
 
 **DDRK Omega — набор нод для сэмплирования в ComfyUI.** Если ты переключаешься между SDXL и FLUX, то наверняка хоть раз ловил себя на мысли «Так-с, а сколько шагов тут надо было ставить и какой CFG?» DDRK умеет подобрать стартовые настройки и показывает, что именно выбрал.
 
 Поддерживаются **Flow Matching** и **EDM**. Новую модель удобно попробовать через **Auto**. Когда результат устроит, можно оставить эти настройки или перейти на **Unified KSampler**, чтобы вручную настроить алгоритм, перерисовать часть кадра по маске или добавить второй проход в большем разрешении.
 
+## Новое в 1.13.0 · Arc
+
+**best / Arc detail** сохраняет начало Balanced и уточняет детали в исходном разрешении. Krea 2 выполняет 4 шага Model и 6 шагов Arc, CottonMoss — 6 шагов Beta и 10 шагов Arc. Обе модели используют HC3 за один проход.
+
+[Схема SDXL на четыре варианта](example_workflows/DDRK%20Omega%20-%20Arc%20study%20%28SDXL%29.json) · [Формулы и результаты](RESEARCH.md#arc-research-build)
+
+**Схемы Auto** · [Krea 2](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Krea2-Auto.json) · [CottonMoss](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-CottonMoss-Auto.json)
+
+Выбери `auto / checkpoint` для исходной сетки или `auto / checkpoint + Arc` для гибрида. Оставь шаги и CFG на нуле, чтобы сработал профиль.
+
+**Сравнение трёх режимов Auto** · [Krea 2](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Krea2-Best.json) · [CottonMoss](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-CottonMoss-Best.json)
+
+Используй поддерживаемый чекпойнт с исходным именем файла без патчей весов и LoRA. Выбери `model_type=auto / checkpoint`, `quality=best / Arc detail`, `steps=0`, `cfg=0` и `denoise=1`. Сравни три результата с одним сидом. Прежний Best остаётся доступен.
+
 ## Первый запуск
 
-1. Распакуй [ZIP](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip) в `ComfyUI/custom_nodes/` и перезапусти ComfyUI.
-2. Открой [схему Auto](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Auto.json) в ComfyUI и выбери обычный чекпойнт SDXL.
+1. Распакуй [ZIP](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Omega-1.13.0.zip) в `ComfyUI/custom_nodes/` и перезапусти ComfyUI.
+2. Открой [схему Auto](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Auto.json) в ComfyUI и выбери обычный чекпойнт SDXL.
 3. Оставь `steps` и `cfg` на **0**. Запусти генерацию и посмотри, что вывела **Preview Any**.
 
-[![SDXL → DDRK Omega Auto → VAE Decode + Preview Any](docs/brand/auto.svg)](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Auto.json)
+[![SDXL → DDRK Omega Auto → VAE Decode + Preview Any](docs/brand/auto.svg)](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Auto.json)
 
-Хочешь увидеть, что меняет расписание? В [схеме Karras и Angle](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Compare.json) обе ветки используют HC3, seed 5050, 25 шагов и CFG 6.
+Хочешь увидеть, что меняет расписание? В [схеме Karras и Angle](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Compare.json) обе ветки используют HC3, seed 5050, 25 шагов и CFG 6.
 
 <details>
 <summary>Установка и обновление</summary>
@@ -31,7 +45,7 @@ git clone https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler.git custom_nodes/ddrk
 
 </details>
 
-## Что нового в 1.12.0
+## Другие пресеты и правка по маске
 
 Новые режимы включаются вручную. В сохранённых схемах остаются прежние расписания.
 

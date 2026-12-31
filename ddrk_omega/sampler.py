@@ -1,5 +1,5 @@
 """
-DDRK Omega Sampler v1.12.0
+DDRK Omega Sampler v1.13.0
 ComfyUI | Flow Matching + EDM Universal Sampler
 https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler
 """
@@ -19,6 +19,17 @@ from collections import OrderedDict
 from tqdm.auto import trange
 from typing import Optional, Tuple, List, Dict, Any, Union
 from dataclasses import dataclass
+
+
+@dataclass
+class ArcHistory:
+    target: float
+    du: float
+    data: torch.Tensor
+    slope: Optional[torch.Tensor]
+    applied: Optional[torch.Tensor]
+    linear: float
+    quadratic: float
 
 
 @dataclass
@@ -79,6 +90,7 @@ class SamplerState:
     # False skips the diagnostics that need a GPU->CPU sync (limiter
     # fraction, activity) when nothing reads them.
     hc2_stats: bool = True
+    arc: Optional[ArcHistory] = None
 
 
 # Clamp for the Flow Matching log-SNR at sigma = 1, where it is -inf. Same
@@ -961,6 +973,70 @@ def hc2_step(x, sigma, sigma_next, model_fn, state: SamplerState,
     return x_next, denoised, d
 
 
+def arc_step(x, sigma, sigma_next, model_fn, state):
+    """One denoiser call. Reintegrate the last interval, then predict the next.
+
+    With z = 0.5 alpha / sigma, the exact solution needs the uniform mean
+    of D over z. Interpolate D in u = z / hypot(1,z), where the clean
+    endpoint is finite. See RESEARCH.md for the two moments and limiter.
+    """
+    s, t = float(sigma), float(sigma_next)
+    data = model_fn(x, sigma)
+    prev, state.arc = state.arc, None
+    if t == s:
+        return x, data, (x - data) / s
+    if not 0 <= t < s:
+        raise ValueError("arc requires decreasing non-negative sigmas between restarts.")
+    a, b = (.5, .5) if state.is_edm else (.5*(1-s), .5*(1-t))
+    r, q = math.hypot(a, s), math.hypot(b, t)
+    u, v = a/r, b/q
+    du = v - u
+    w = 1 - t/s
+    # Mean(u) = u + blend*(v-u), rationalized to avoid subtracting roots.
+    blend = q*s / (r*t + q*s)
+    d = data if data.dtype == torch.float64 else data.float()
+    y = x.to(d.dtype)
+    slope = applied = None
+    if prev is not None and prev.target == s:
+        diff = d - prev.data
+        slope = diff / prev.du
+        if t > 0:
+            correction = prev.linear * diff
+            if prev.slope is not None:
+                correction = correction + prev.quadratic * (slope - prev.slope)
+            if prev.applied is not None:
+                correction = correction - prev.applied
+            y = y + correction
+        # Do not extrapolate by more than the last observed change.
+        applied = diff * (w * min(1., blend * du / prev.du))
+        if prev.slope is not None:
+            # Local agreement. A sign change cancels prediction in that cell.
+            p = prev.slope
+            trust = (2 * p * slope / (p.square() + slope.square()).clamp_min(1.e-12))
+            applied = applied * trust.clamp(0., 1.)
+
+    if t > 0 and du > 1.e-12:
+        quadratic = 0.
+        if slope is not None and du > 1.e-6:
+            # Mean(u^2) = 1 - delta(atan z)/delta z. The centered moment
+            # lies in [-du^2/4, 0]. Cap rounding error on short intervals.
+            angle = math.atan2(b*s - a*t, a*b + s*t)
+            mean2 = 1 - angle * s*t / (.5*(s-t))
+            moment = mean2 - (u+v)*(u + blend*du) + u*v
+            moment = max(-.25*du*du, min(0., moment))
+            # A nearly repeated sigma followed by a wide interval can
+            # magnify a one-ulp prediction change by millions. Use the
+            # linear interpolant if the older data coefficient exceeds w.
+            if -moment <= prev.du * (du + prev.du):
+                quadratic = w * moment / (du + prev.du)
+        state.arc = ArcHistory(t, du, d.detach(), slope, applied, w*blend, quadratic)
+
+    out = d if t == 0 else y * (t/s) + d * w
+    if applied is not None:
+        out = out + applied
+    return out.to(x.dtype), data, (x - data) / s
+
+
 def _ab2_extrapolate(d: torch.Tensor, state: SamplerState, dt: float,
                      force: bool = False, beta: float = 0.25,
                      momentum_beta: Optional[float] = None) -> torch.Tensor:
@@ -1210,8 +1286,16 @@ _QWEN21_TURBO = (1.0, 0.978453, 0.95418, 0.926626, 0.89508,
                  0.845148, 0.704534, 0.414568, 0.0)
 
 
+# Named reference grids make the prefix independent of the total step
+# count, including when the same graph is run through Imagine / Unified.
+_DETAIL_GRIDS = {
+    "ddrk_model8_arc": (8, "simple"),
+    "ddrk_beta12_arc": (12, "beta"),
+}
 _KNOWN_SCHEDULERS = frozenset({
-    "ddrk_qwen21_turbo", "ddrk_edm_angle",
+    *_DETAIL_GRIDS,
+    "ddrk_qwen21_turbo", "ddrk_edm_angle", "ddrk_arc",
+    "ddrk_model_arc", "ddrk_beta_arc",
     "ddrk_auto", "ddrk_model", "ddrk_model_beta", "ddrk_beta_sqrt", "ddrk_beta_tail",
     "ddrk_flow_linear", "ddrk_cosine", "ddrk_beta",
     "ddrk_fewstep", "ddrk_flow_cosmos",
@@ -1311,6 +1395,84 @@ def _soften_flow_shift(sigmas: torch.Tensor, model_sampling, *,
     return result
 
 
+def arc_sigmas(steps, sigma_min, sigma_max, device, flow):
+    """Equal RMS angular distance over log-uniform signal scales 1/8 to 2."""
+    if steps < 1 or not math.isfinite(sigma_max) or sigma_max <= 0:
+        raise ValueError("ddrk_arc needs positive steps and finite positive sigma_max.")
+    if flow and sigma_max > 1.000001:
+        raise ValueError("ddrk_arc needs sigma_max <= 1 for Flow Matching.")
+    if not flow and not 0 < sigma_min < sigma_max:
+        raise ValueError("ddrk_arc needs 0 < sigma_min < sigma_max for EDM.")
+    if steps == 1:
+        return torch.tensor([sigma_max, 0.], dtype=torch.float32, device=device)
+
+    # In the unit-scale angle, both ends are finite even for pure noise.
+    # Build and invert one small CDF on CPU, including on MPS (no float64).
+    high = math.atan2(sigma_max, 1 - sigma_max if flow else 1.)
+    low = 0. if flow else math.atan(sigma_min)
+    t = torch.linspace(low, high, 2049, dtype=torch.float64, device="cpu")
+    a, b = t.cos().square(), t.sin().square()
+    speed = ((a / 64 + b) * (4 * a + b)).rsqrt()
+    mass = torch.cat((t.new_zeros(1), (speed[1:] + speed[:-1]).cumsum(0)))
+    # On EDM, sigma_min is the last model call. FM includes zero in the grid.
+    targets = torch.linspace(float(mass[-1]), 0., steps + int(flow),
+                             dtype=t.dtype, device=t.device)[1:-1]
+    i = torch.searchsorted(mass, targets)
+    frac = (targets - mass[i-1]) / (mass[i] - mass[i-1])
+    angle = torch.lerp(t[i-1], t[i], frac)
+    mid = angle.sin() / (angle.cos() + angle.sin()) if flow else angle.tan()
+    end = [0.] if flow else [sigma_min, 0.]
+    sigmas = torch.cat((t.new_tensor([sigma_max]), mid, t.new_tensor(end))).float()
+    if not (sigmas[:-1] > sigmas[1:]).all():
+        raise ValueError("ddrk_arc grid collapses in float32. Reduce the step count.")
+    return sigmas.to(device=device)
+
+
+def _detail_sigmas(model_sampling, steps, device, name):
+    """Keep the Balanced prefix exactly and spend the remaining calls on Arc."""
+    from comfy.model_sampling import CONST
+    balanced, spacing = _DETAIL_GRIDS[name]
+    if not isinstance(model_sampling, CONST):
+        raise ValueError(f"{name} requires a Flow Matching model.")
+    if steps < balanced:
+        raise ValueError(f"{name} needs at least {balanced} steps.")
+    base = _model_sigmas(model_sampling, balanced, "cpu", spacing)
+    if base is None or not 0 < float(base[0]) <= 1.000001:
+        raise ValueError(f"{name} needs a strictly descending FM model table.")
+    join = balanced // 2
+    # Arc includes its first sigma. Use the original join bit for bit,
+    # skip the duplicate and pass a single grid to HC3 to retain its history.
+    tail = arc_sigmas(steps - join, 0., float(base[join]), "cpu", True)
+    return torch.cat((base[:join + 1], tail[1:])).to(device=device)
+
+
+def _hybrid_sigmas(model_sampling, steps, device, *, beta):
+    """Lock the first half, then ease into Arc on the remaining FM interval."""
+    from comfy.model_sampling import CONST
+    if not isinstance(model_sampling, CONST) or steps < 1:
+        raise ValueError("Arc hybrids require a Flow Matching model and positive steps.")
+    base = _model_sigmas(model_sampling, steps, "cpu", "beta" if beta else "simple")
+    if base is None or not 0 < float(base[0]) <= 1.000001:
+        raise ValueError("Arc hybrid needs a strictly descending FM model table. "
+                         "Reduce steps or choose a different schedule.")
+    if steps < 4:
+        return base.to(device=device)
+
+    # Rebuild Arc from the actual join. Using a suffix of the full Arc grid
+    # would move a large part of the trajectory into the transition itself.
+    join = steps // 2
+    remaining = steps - join
+    arc = arc_sigmas(remaining, 0., float(base[join]), "cpu", True)
+    t = torch.linspace(0., 1., remaining, dtype=torch.float64, device="cpu")
+    weight = t.square() * (3. - 2. * t)
+    out = base.clone()
+    out[join:-1] = torch.lerp(base[join:-1].double(), arc[:-1].double(), weight)
+    # A custom model table can cross the angular grid in either direction.
+    if not bool((out[:-1] > out[1:]).all()):
+        raise ValueError("Nondecreasing Arc hybrid on this model table. Use the native grid.")
+    return out.to(device=device)
+
+
 def get_ddrk_sigmas(scheduler_type: str, steps: int, sigma_min: float,
                     sigma_max: float, device: torch.device,
                     flow_shift: float = 3.0, warmup_steps: int = 0,
@@ -1333,6 +1495,19 @@ def get_ddrk_sigmas(scheduler_type: str, steps: int, sigma_min: float,
             raise ValueError("ddrk_qwen21_turbo requires 8 Flow Matching steps. "
                              "Use denoise=1 and disable refinement in Unified.")
         return torch.tensor(_QWEN21_TURBO, device=device, dtype=torch.float32)
+
+    if scheduler_type in _DETAIL_GRIDS:
+        return _detail_sigmas(model_sampling, steps, device, scheduler_type)
+
+    if scheduler_type in ("ddrk_model_arc", "ddrk_beta_arc"):
+        return _hybrid_sigmas(model_sampling, steps, device,
+                              beta=scheduler_type == "ddrk_beta_arc")
+
+    if scheduler_type == "ddrk_arc":
+        from comfy.model_sampling import CONST
+        flow = (isinstance(model_sampling, CONST) if model_sampling is not None
+                else sigma_max <= 1.000001)
+        return arc_sigmas(steps, sigma_min, sigma_max, device, flow)
 
     if scheduler_type == "ddrk_edm_angle":
         if not is_edm or not 0 < sigma_min < sigma_max:
@@ -1475,10 +1650,16 @@ def get_ddrk_sigmas(scheduler_type: str, steps: int, sigma_min: float,
         return s
 
 
+_INTEGRATORS = ("auto", "hc3", "hc2", "rk4", "heun", "euler", "arc")
+
+
 def _resolve_effective_params(total_steps: int, is_edm: bool, auto_optimize: bool,
                               integrator: str, sde_strength: float, sharpness: float,
                               saber_fusion: float, momentum_beta: float
                               ) -> Tuple[str, float, float, float, float]:
+    # Validate before the few-step rule so an ablation typo cannot run Euler.
+    if integrator not in _INTEGRATORS:
+        raise ValueError(f"Unknown integrator {integrator!r}. Expected one of: {_INTEGRATORS}.")
     debug_lines = []
 
     if auto_optimize and not is_edm:
@@ -1509,7 +1690,7 @@ def _resolve_effective_params(total_steps: int, is_edm: bool, auto_optimize: boo
                 f"[DDRK Auto] FM mid-step ({total_steps} steps): "
                 f"SABER<=0.05, SDE=0, momentum<=0.10, sharp<=0.15")
 
-    if total_steps <= 6 and integrator not in ("hc2", "hc3"):
+    if total_steps <= 6 and integrator not in ("hc2", "hc3", "arc"):
 
 
         # This rule fires whatever auto_optimize says. Elysium's "best" on
@@ -1542,6 +1723,8 @@ def _integrator_step(chosen_integrator: str, x: torch.Tensor, sigma_curr, sigma_
                      model_fn, state: SamplerState, momentum_beta: float,
                      limiter_kappa: float = 1.0, hc2_max_order: int = 2,
                      hc2_corrector: float = 0.0, hc2_free_corrector: bool = False):
+    if chosen_integrator == "arc":
+        return arc_step(x, sigma_curr, sigma_target, model_fn, state)
     if chosen_integrator == "hc2":
         return hc2_step(x, sigma_curr, sigma_target, model_fn, state,
                         momentum_beta=momentum_beta, limiter_kappa=limiter_kappa,
@@ -1568,7 +1751,7 @@ def _integrator_step(chosen_integrator: str, x: torch.Tensor, sigma_curr, sigma_
         # stopped run, so this raises.
         raise ValueError(
             f"Unknown integrator {chosen_integrator!r}. "
-            f"Expected one of: auto, euler, heun, rk4, hc2, hc3."
+            f"Expected one of: auto, euler, heun, rk4, hc2, hc3, arc."
         )
     # Feed the denoiser value at this step's start into HC2's history. Only
     # auto mode mixes integrators, so a pinned euler/heun/rk4 run never reads
@@ -2049,13 +2232,19 @@ def sample_ddrk_omega(model, x, sigmas, extra_args=None, callback=None,
 
 
     sigmas_work = sigmas.clone()
-    sigmas_ref = sigmas.clone()
+    sigmas_ref = sigmas
+    # For deterministic multistep methods all step coefficients are Python
+    # scalars. Copy the fixed sequence once instead of synchronizing CUDA
+    # on each float(sigma). Keep the device tensor for Comfy callbacks.
+    fixed = (integrator in ("hc2", "hc3", "arc") and sigma_adapt == 0.
+             and s_churn == 0. and sde_strength == 0. and restart_flags is None)
+    sequence = sigmas_work.tolist() if fixed else sigmas_work
     adapt_scale = 1.0
     activity_sum, activity_n = 0.0, 0
 
     for i in progress_bar:
-        sigma_curr = sigmas_work[i]
-        sigma_next = sigmas_work[i + 1]
+        sigma_curr = sequence[i]
+        sigma_next = sequence[i + 1]
         state.step_count = i
 
         if float(sigma_curr) < 1e-7:
@@ -2077,6 +2266,7 @@ def sample_ddrk_omega(model, x, sigmas, extra_args=None, callback=None,
                     x = _renoise_flow(x, sc, sn, noise * noise_scale)
 
 
+            state.arc = None
             state.hc2_D_prev = None
             state.hc2_lambda_prev = None
             state.hc2_D_prev2 = None
@@ -2115,6 +2305,7 @@ def sample_ddrk_omega(model, x, sigmas, extra_args=None, callback=None,
             sigma_curr = torch.tensor(sigma_hat, device=work_device, dtype=torch.float32)
 
 
+            state.arc = None
             state.hc2_D_prev = None
             state.hc2_lambda_prev = None
             state.hc2_D_prev2 = None
@@ -2165,6 +2356,7 @@ def sample_ddrk_omega(model, x, sigmas, extra_args=None, callback=None,
                 # latent is still rescaled, so a masked-out region lands at
                 # std below sigma_next - the same trade-off the VE version
                 # made, where masked regions were simply under-noised.
+                state.arc = None
                 x_next = x_next * flow_ratio + sde(x_next, sigma_up * noise_scale, flat_mask)
                 if rec is not None:
                     step_rec["sde_fired"] = True
@@ -2299,8 +2491,9 @@ def sample_ddrk_omega(model, x, sigmas, extra_args=None, callback=None,
             step_rec["has_inf"] = stats.get("has_inf")
             rec.log_step(**step_rec)
 
-        state.prev_denoised = preview_denoised.detach().clone() if preview_denoised is not None else None
-        state.prev_sigma = float(sigma_curr)
+        if integrator == "auto" and preview_denoised is not None:
+            state.prev_denoised = preview_denoised.detach().clone()
+            state.prev_sigma = float(sigma_curr)
 
         x = x_next
 
@@ -2308,7 +2501,7 @@ def sample_ddrk_omega(model, x, sigmas, extra_args=None, callback=None,
             callback({
             "x": x,
             "i": i,
-            "sigma": sigma_curr,
+            "sigma": sigmas_work[i] if fixed else sigma_curr,
             "denoised": preview_denoised,
             })
 
@@ -2365,6 +2558,11 @@ _SCHEDULE_HELP = (
     "low-noise end on discrete Flow Matching models with shift > 1. Otherwise it "
     "uses model beta. These model schedules ignore manual and automatic flow shift. "
     "ddrk_beta_tail preserves the first 60% of the beta steps. "
+    "ddrk_arc is an experimental multi-scale angular grid for FM and EDM. It ignores flow shift. "
+    "ddrk_model_arc and ddrk_beta_arc lock the first half of the model or beta grid, "
+    "then blend into Arc (FM only, unchanged below four steps). "
+    "ddrk_model8_arc keeps the first 4 of 8 model steps. ddrk_beta12_arc keeps the first "
+    "6 of 12 beta steps. All remaining steps run on Arc. Use full denoise on FM. "
     "ddrk_edm_angle blends Karras with angular spacing on EDM. ddrk_qwen21_turbo "
     "uses the fixed 8-step Qwen Image 2.1 Turbo schedule with full denoise."
 )
@@ -2392,7 +2590,8 @@ class DDRKOmegaSchedulerNode:
                     "ddrk_edm_karras",
                     "ddrk_edm_poly",
                     "ddrk_edm_simple",
-                    "ddrk_edm_angle", "ddrk_qwen21_turbo",
+                    "ddrk_edm_angle", "ddrk_qwen21_turbo", "ddrk_arc",
+                    "ddrk_model_arc", "ddrk_beta_arc", *_DETAIL_GRIDS,
                 ], {"default": "ddrk_auto",
                     "tooltip": _SCHEDULE_HELP}),
                 "flow_shift": ("FLOAT", {"default": 3.0, "min": 1.0, "max": 10.0, "step": 0.1,
@@ -2435,8 +2634,8 @@ class DDRKOmegaSamplerNode:
     def INPUT_TYPES(s):
         return {
             "required": {
-                "integrator": (["auto", "hc3", "hc2", "rk4", "heun", "euler"], {"default": "hc3",
-                    "tooltip": "hc3 (recommended): HC2 plus trust damping and a zero-cost corrector - third order at one model call per step, and it falls back towards first order by itself where high CFG makes extrapolation unsafe. hc2: second order, one call per step (the 1.6-1.10 default for FM). euler: first order, one call. heun: 2 calls per step. rk4: 4 calls per step. auto: per-phase choice (heun/rk4 early, hc2 late; 1-4 calls per step). Compare integrators at equal MODEL CALLS, not equal steps."}),
+                "integrator": (list(_INTEGRATORS), {"default": "hc3",
+                    "tooltip": "arc (experimental): bounded angular predictor and corrector, one call per step including the final interval. hc3 (recommended): HC2 plus trust damping and a zero-cost corrector - third order at one model call per step, and it falls back towards first order by itself where high CFG makes extrapolation unsafe. hc2: second order, one call per step (the 1.6-1.10 default for FM). euler: first order, one call. heun: 2 calls per step. rk4: 4 calls per step. auto: per-phase choice (heun/rk4 early, hc2 late; 1-4 calls per step). Compare integrators at equal MODEL CALLS, not equal steps."}),
                 "sde_strength": ("FLOAT", {
                     "default": 0.0, "min": 0.0, "max": 0.5, "step": 0.01,
                     "tooltip": "Ancestral SDE noise, gated to flat regions. 0 = fully deterministic. FM only - ignored on EDM, which uses s_churn. MEASURED (Krea2 Turbo, 8 steps, 3 seeds): 0.00, 0.08 and 0.15 were indistinguishable by dynamic range (within 0.2%); 0.30 widened it 3.6%. The operator saw no quality change at any setting, only a different composition - which is what stochastic sampling does, it moves to a different sample rather than a better one. Treat this as a variation dial, not a quality dial."
@@ -2641,7 +2840,8 @@ class DDRKOmegaUnifiedKSamplerNode:
                     "ddrk_auto", "ddrk_model", "ddrk_model_beta", "ddrk_beta_sqrt", "ddrk_beta_tail", "ddrk_cosine", "ddrk_beta",
                     "ddrk_flow_linear", "ddrk_flow_cosmos", "ddrk_fewstep",
                     "ddrk_edm_karras", "ddrk_edm_poly", "ddrk_edm_simple",
-                    "ddrk_edm_angle", "ddrk_qwen21_turbo",
+                    "ddrk_edm_angle", "ddrk_qwen21_turbo", "ddrk_arc",
+                    "ddrk_model_arc", "ddrk_beta_arc", *_DETAIL_GRIDS,
                 ], {"default": "ddrk_auto",
                     "tooltip": _SCHEDULE_HELP}),
                 "flow_shift": ("FLOAT", {"default": 3.0, "min": 1.0, "max": 10.0, "step": 0.1,
@@ -2650,8 +2850,8 @@ class DDRKOmegaUnifiedKSamplerNode:
                     "default": False,
                     "tooltip": "Derive flow_shift from the latent's token count instead of using the widget value, the way Flux/SD3 intend (shift should grow with image area). At 512x768 the derived value is ~2.05, at 1024x1024 ~3.16 - so a single fixed number cannot be right at both. FM only; ignored on EDM, and ignored by ddrk_model / FM ddrk_auto, which use the model's own shift. WARNING: if ModelSamplingFlux is already in your graph it applies the same shift at the model level and this would double it. Use one or the other. UNVALIDATED - no ablation yet."
                 }),
-                "integrator": (["auto", "hc3", "hc2", "rk4", "heun", "euler"], {"default": "hc3",
-                    "tooltip": "hc3 (recommended): HC2 plus trust damping and a zero-cost corrector - third order at one model call per step, and it falls back towards first order by itself where high CFG makes extrapolation unsafe. hc2: second order, one call per step (the 1.6-1.10 default for FM). euler: first order, one call. heun: 2 calls per step. rk4: 4 calls per step. auto: per-phase choice (heun/rk4 early, hc2 late; 1-4 calls per step). Compare integrators at equal MODEL CALLS, not equal steps."}),
+                "integrator": (list(_INTEGRATORS), {"default": "hc3",
+                    "tooltip": "arc (experimental): bounded angular predictor and corrector, one call per step including the final interval. hc3 (recommended): HC2 plus trust damping and a zero-cost corrector - third order at one model call per step, and it falls back towards first order by itself where high CFG makes extrapolation unsafe. hc2: second order, one call per step (the 1.6-1.10 default for FM). euler: first order, one call. heun: 2 calls per step. rk4: 4 calls per step. auto: per-phase choice (heun/rk4 early, hc2 late; 1-4 calls per step). Compare integrators at equal MODEL CALLS, not equal steps."}),
                 "sde_strength": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 0.5, "step": 0.01,
                     "tooltip": "Ancestral SDE noise, gated to flat regions. 0 = fully deterministic. FM only - ignored on EDM, which uses s_churn. MEASURED (Krea2 Turbo, 8 steps, 3 seeds): 0.00, 0.08 and 0.15 were indistinguishable by dynamic range (within 0.2%); 0.30 widened it 3.6%. The operator saw no quality change at any setting, only a different composition - which is what stochastic sampling does, it moves to a different sample rather than a better one. Treat this as a variation dial, not a quality dial."}),
                 "sharpness": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.5, "step": 0.01,
@@ -2794,10 +2994,17 @@ class DDRKOmegaUnifiedKSamplerNode:
         latent = latent_image.copy()
         latent_samples = latent["samples"]
         noise_mask = latent.get("noise_mask", None)
-
-
-        latent_samples = comfy.sample.fix_empty_latent_channels(model, latent_samples)
-
+        # Comfy's generic empty image uses an 8x spatial reduction. MOSS
+        # expects 16x, so fixing only channels would quadruple the canvas.
+        ratios = {k: latent.pop(k) for k in ("downscale_ratio_spacial", "downscale_ratio_temporal")
+                  if k in latent}
+        if ratios:
+            # Older hosts may only accept a spatial ratio, or neither.
+            import inspect
+            params = inspect.signature(comfy.sample.fix_empty_latent_channels).parameters
+            ratios = {k: v for k, v in ratios.items() if k in params}
+            call_args["latent_image"] = latent
+        latent_samples = comfy.sample.fix_empty_latent_channels(model, latent_samples, **ratios)
 
         if smart_defaults:
             profile = _detect_model_profile(model, latent_samples)
@@ -2816,6 +3023,9 @@ class DDRKOmegaUnifiedKSamplerNode:
         denoise = float(min(max(denoise, 0.01), 1.0))
 
 
+        if scheduler_type in _DETAIL_GRIDS and (denoise != 1 or refine_scale > 1 or sigma_adapt > 0):
+            raise ValueError(f"{scheduler_type} requires denoise=1, refine_scale=1 and sigma_adapt=0 "
+                             "to preserve the Balanced prefix.")
         if scheduler_type == "ddrk_qwen21_turbo" and (denoise < 1 or refine_scale > 1):
             raise ValueError("ddrk_qwen21_turbo requires denoise=1 and refine_scale=1.")
         steps_denoised = steps
@@ -2830,12 +3040,15 @@ class DDRKOmegaUnifiedKSamplerNode:
 
         resolved_scheduler = _resolve_scheduler_name(scheduler_type, sigma_max > 5.0)
         shift_source = None
-        if resolved_scheduler == "ddrk_qwen21_turbo":
+        if resolved_scheduler == "ddrk_arc":
+            shift_source = "independent"
+        elif resolved_scheduler == "ddrk_qwen21_turbo":
             shift_source = "fixed"
             if auto_flow_shift:
                 print("[DDRK] ddrk_qwen21_turbo has fixed sigmas. Flow shift ignored.")
         elif resolved_scheduler in ("ddrk_model", "ddrk_model_beta", "ddrk_beta_sqrt",
-                                    "ddrk_beta_tail") and sigma_max <= 5.0:
+                                    "ddrk_beta_tail", "ddrk_model_arc", "ddrk_beta_arc",
+                                    *_DETAIL_GRIDS) and sigma_max <= 5.0:
             # The model's own schedule already carries its shift; deriving a
             # second one from the latent size would be ignored anyway, and
             # saying nothing would let a log claim a shift that was not used.
@@ -3209,18 +3422,43 @@ _AUTO_FEW_STEP = {
 
 _AUTO_TURBO_STEPS = {"fast": 4, "balanced": 6, "best": 8}
 _AUTO_STEP_SCALE = {"fast": 0.6, "balanced": 1.0, "best": 1.5}
+_ARC_DETAIL = "best / Arc detail"
 
 
 _QWEN_TURBO_MODE = "Qwen Image 2.1 Turbo"
 _MOSS_SHORT_MODE = "MOSS Image / short run"
 _AUTO_MODEL_TYPES = ["auto", "standard", "turbo / lightning / few-step",
-                     _QWEN_TURBO_MODE, _MOSS_SHORT_MODE]
+                     _QWEN_TURBO_MODE, _MOSS_SHORT_MODE,
+                     "auto / checkpoint", "auto / checkpoint + Arc"]
+
+# A class alone cannot tell base and distilled weights apart. These profiles
+# are opt-in and only apply to the two unpatched checkpoint names we tested.
+_CHECKPOINT_PROFILES = {
+    ("MOSSImage", "cottonmoss_test_turbo.safetensors"):
+        ("CottonMoss Test Turbo", 3., (10, 12, 16), "ddrk_model_beta", "ddrk_beta_arc"),
+    ("Krea2", "krea2animeuwuturbo_turbo10int8.safetensors"):
+        ("Krea 2 Anime UWU Turbo", 1., (6, 8, 10), "ddrk_model", "ddrk_model_arc"),
+}
+
+
+def _checkpoint_profile(model, cls):
+    # ComfyUI stores the original loader arguments for model reloading.
+    # Only read the path. Never invoke a loader or expose its directory.
+    init = getattr(model, "cached_patcher_init", None)
+    if getattr(model, "patches", None) or not isinstance(init, tuple) or len(init) < 2:
+        return None
+    args = init[1]
+    if not isinstance(args, tuple) or not args or not isinstance(args[0], (str, os.PathLike)):
+        return None
+    basename = os.fsdecode(args[0]).replace("\\", "/").rsplit("/", 1)[-1]
+    return _CHECKPOINT_PROFILES.get((cls, basename.casefold()))
 
 
 def _auto_settings(model, latent, quality: str, model_type: str,
                    steps: int, cfg: float) -> dict:
     """Everything the Auto node decides, as one dict (unit-testable)."""
-    if quality not in _AUTO_STEP_SCALE:
+    detail = quality == _ARC_DETAIL
+    if not detail and quality not in _AUTO_STEP_SCALE:
         raise ValueError(f"Unknown quality {quality!r}.")
     if model_type not in _AUTO_MODEL_TYPES:
         raise ValueError(f"Unknown model_type {model_type!r}.")
@@ -3233,6 +3471,35 @@ def _auto_settings(model, latent, quality: str, model_type: str,
     inner = getattr(model, "model", None)
     cfg_obj = getattr(inner, "model_config", None)
     cls = type(cfg_obj).__name__ if cfg_obj is not None else ""
+
+    profile = None if is_edm else _checkpoint_profile(model, cls)
+    if detail and (not profile or model_type not in ("auto", "auto / checkpoint", "auto / checkpoint + Arc")):
+        raise ValueError("Best / Arc detail needs an unpatched Krea 2 Anime UWU Turbo INT8 or "
+                         "CottonMoss Test Turbo checkpoint. Use auto / checkpoint.")
+    if detail or model_type in ("auto / checkpoint", "auto / checkpoint + Arc"):
+        hybrid = model_type == "auto / checkpoint + Arc"
+        if profile is not None:
+            label, default_cfg, budgets, original, arc = profile
+            schedule = arc if hybrid else original
+            if detail:
+                n = budgets[2]
+                schedule = {"ddrk_model": "ddrk_model8_arc",
+                            "ddrk_model_beta": "ddrk_beta12_arc"}[original]
+                if steps and steps < budgets[1]:
+                    raise ValueError(f"Best / Arc detail needs at least {budgets[1]} steps or 0 for Auto.")
+            else:
+                n = budgets[("fast", "balanced", "best").index(quality)]
+            return {
+                "label": label, "family": "Flow Matching", "model_class": cls,
+                "is_edm": False, "turbo": True,
+                "steps": int(steps or n), "cfg": float(cfg or default_cfg),
+                "steps_auto": not steps, "cfg_auto": not cfg,
+                "scheduler": schedule, "integrator": "hc3",
+                "note": "checkpoint name + architecture, single pass",
+            }
+        if hybrid:
+            raise ValueError("No matching unpatched checkpoint for Auto + Arc. "
+                             "Choose ddrk_model_arc or ddrk_beta_arc in Unified for other FM models.")
 
     if model_type in (_QWEN_TURBO_MODE, _MOSS_SHORT_MODE):
         qwen = model_type == _QWEN_TURBO_MODE
@@ -3277,13 +3544,17 @@ def _auto_settings(model, latent, quality: str, model_type: str,
     use_cfg = float(cfg) if cfg and cfg > 0 else auto_cfg
 
     video = latent is not None and getattr(latent, "dim", lambda: 4)() == 5
-    refine = {}
+    extras = {}
     # "best" on Flow Matching = the second pass, the one quality step the
     # 1.9.0 image A/B confirmed (Krea 2 x3, Anima x2). Not on EDM (latent
     # upscaling there was never A/B-tested), not on video, not in turbo mode.
     if quality == "best" and not is_edm and not turbo and not video:
-        refine = _lite_refine(use_steps)
+        extras = _lite_refine(use_steps)
 
+    if model_type == "auto / checkpoint":
+        extras["note"] = "checkpoint unmatched, using generic Auto"
+    elif model_type == "auto" and profile is not None:
+        extras["note"] = "try auto / checkpoint for " + profile[0]
     return {
         "label": label, "family": family, "model_class": cls or "?",
         "is_edm": is_edm, "turbo": turbo,
@@ -3299,7 +3570,7 @@ def _auto_settings(model, latent, quality: str, model_type: str,
                       _fm_schedule(use_cfg) if not (is_edm or turbo or video)
                       else "ddrk_auto"),
         "integrator": "hc3",
-        **refine,
+        **extras,
     }
 
 
@@ -3308,6 +3579,10 @@ def _auto_summary(st: dict, denoise: float) -> str:
         return " (auto)" if auto else ""
     sched = {"ddrk_auto": ("Karras" if st["is_edm"] else "model schedule"),
              "ddrk_model": "model schedule",
+             "ddrk_model8_arc": "Model 8 to Arc detail",
+             "ddrk_beta12_arc": "Beta 12 to Arc detail",
+             "ddrk_model_arc": "model to Arc",
+             "ddrk_beta_arc": "beta to Arc",
              "ddrk_beta_tail": "beta, reduced tail shift",
              "ddrk_qwen21_turbo": "fixed Qwen 2.1 Turbo schedule",
              "ddrk_model_beta": "model schedule, beta"}[st["scheduler"]]
@@ -3315,6 +3590,18 @@ def _auto_summary(st: dict, denoise: float) -> str:
              f"{st['steps']} steps{mark(st['steps_auto'])}",
              f"CFG {st['cfg']:g}{mark(st['cfg_auto'])}",
              f"{st['integrator'].upper()} integrator, {sched}"]
+    if st.get("note"):
+        parts.append(f"{st['scheduler']} ({st['note']})")
+    if st["scheduler"] in _DETAIL_GRIDS:
+        if denoise != 1:
+            raise ValueError("Best / Arc detail needs denoise=1 to preserve the Balanced prefix.")
+        keep = _DETAIL_GRIDS[st["scheduler"]][0] // 2
+        parts.append(f"{keep} Balanced + {st['steps'] - keep} Arc steps")
+    if st["scheduler"] in ("ddrk_model_arc", "ddrk_beta_arc"):
+        n = max(st["steps"], int(st["steps"] / max(0.01, denoise)))
+        keep = max(0, st["steps"] - n + n // 2)
+        base = "Beta" if st["scheduler"] == "ddrk_beta_arc" else "Model"
+        parts.append(f"{keep} {base} steps before Arc" if n >= 4 else f"too short, {base} only")
     if st["turbo"]:
         parts.append("turbo/few-step mode")
     if denoise < 1.0:
@@ -3345,16 +3632,24 @@ class DDRKOmegaAutoNode(DDRKOmegaUnifiedKSamplerNode):
                 "latent_image": ("LATENT", {}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff,
                     "control_after_generate": True}),
-                "quality": (["fast", "balanced", "best"], {"default": "balanced",
+                "quality": (["fast", "balanced", "best", _ARC_DETAIL], {"default": "balanced",
                     "tooltip": "fast: ~0.6x the steps. balanced: the model's usual step count. "
                                "best: EDM (SD/SDXL) 1.5x the steps; Flow Matching (Flux, SD3, Qwen...) "
-                               "adds a second pass at 1.33x resolution, ~1.7x the time and more VRAM."}),
+                               "adds a second pass at 1.33x resolution, ~1.7x the time and more VRAM. "
+                               "Matched checkpoint profiles keep the original canvas. Fast / balanced / best "
+                               "use 6 / 8 / 10 calls on Krea 2 and 10 / 12 / 16 on CottonMoss. "
+                               "best / Arc detail uses the matched checkpoint Balanced start and spends "
+                               "the rest on Arc (4 + 6 or 6 + 10). Use auto or a checkpoint mode, "
+                               "denoise 1. Steps sets the total, minimum 8 or 12."}),
                 "model_type": (_AUTO_MODEL_TYPES, {"default": "auto",
                     "tooltip": "Pick 'turbo / lightning / few-step' for Turbo, Lightning, Hyper, LCM, "
                                "DMD or schnell-style models and LoRAs: 4-8 steps at CFG 1. 'auto' "
                                "recognises few-step base models (Flux schnell, Z-Image Turbo) but "
                                "cannot see a turbo LoRA or finetune. Qwen Image 2.1 Turbo and MOSS "
-                               "short run are explicit recipes. They ignore quality and use one pass."}),
+                               "short run are explicit recipes. They ignore quality and use one pass. "
+                               "auto / checkpoint matches unpatched CottonMoss Test Turbo and Krea 2 Anime "
+                               "UWU Turbo INT8 by filename and architecture, otherwise uses regular Auto. "
+                               "The + Arc choice requires a match and switches the tail only."}),
                 "steps": ("INT", {"default": 0, "min": 0, "max": 200,
                     "tooltip": "0 = automatic for this model and quality. Anything above 0 is used as is."}),
                 "cfg": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 30.0, "step": 0.1,

@@ -36,11 +36,11 @@ CONDITIONING → CONDITIONING。テキストエンコーダーの後につなぎ
 | `seed` | 0 | 比較時は固定し、バッチ形状も維持。 |
 | `steps` / `cfg` | 20 / 5 | ステップ数と誘導強度。埋め込み guidance は別設定の場合があります。 |
 | `denoise` | 1.0 | 下げると軌道の後半を使い、元の構図を維持。 |
-| `integrator` | hc3 | hc3、hc2、euler、heun、rk4、auto。呼び出し回数は下記。 |
+| `integrator` | hc3 | hc3、arc、hc2、euler、heun、rk4、auto。呼び出し回数は下記。 |
 | `smart_defaults` | false | モデル系統に応じて積分器、スケジュール、効果を選択。手動設定時はオフ。 |
 | `auto_optimize` | true | 少ステップの FM で効果を制限。条件固定時はオフ。 |
 
-Euler、2 次 HC2、HC3 は通常 1 ステップ 1 回、Heun は最大 2 回、RK4 は最大 4 回です。6 ステップ以下は HC2 と HC3 以外が Euler、EDM の 7～10 ステップでは RK4 が Heun になります。実測値はログで確認します。
+Euler、2 次 HC2、HC3、Arc は通常 1 ステップ 1 回、Heun は最大 2 回、RK4 は最大 4 回です。6 ステップ以下は HC2、HC3、Arc 以外が Euler、EDM の 7～10 ステップでは RK4 が Heun になります。実測値はログで確認します。
 
 ## ノイズスケジュール
 
@@ -70,6 +70,26 @@ Unified では `smart_defaults=false` にして `scheduler_type` を選びます
 - `ddrk_edm_angle` · EDM 専用。Karras（ρ = 7）と atan(σ / 0.5) の等間隔グリッドの幾何平均です。両端を維持し、数値問題のみで検証しました。
 
 - `ddrk_qwen21_turbo` · [Qwen 公開設定](https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/main/model_index.json)の 8 点に終端の 0 を加えます。`steps=8`、`denoise=1`、`refine_scale=1` が必要です。まず Euler と CFG 1 を試します。
+
+## Auto の 3 出力を比較
+
+`model_type=auto / checkpoint` と `quality=best / Arc detail` を選びます。steps と CFG は 0、denoise は 1 のままにします。Balanced、新しいモード、従来の Best は同じシード、両プロンプト、入力潜在を共有します。
+
+`best / Arc detail` は Krea 2 では Model 8 ステップの先頭 4 回、CottonMoss では Beta 12 ステップの先頭 6 回を保ちます。残りの 6 回または 10 回はその時点からの Arc グリッドを使います。HC3 の履歴を引き継ぎ、従来のプロファイルの Best と同じ解像度と呼び出し回数で 1 パスを実行します。
+
+Unified または Scheduler では `ddrk_model8_arc`（最低 8 ステップ）または `ddrk_beta12_arc`（最低 12 ステップ）を選択できます。手動のステップ数は合計です。Unified では denoise を 1 にし、2 パス目、smart defaults、シグマ適応を無効にします。`auto` と `auto / checkpoint + Arc` でもこの品質はチェックポイントの Balanced を基準にします。未対応のファイルやパッチ適用済みの重みではエラーになります。
+
+## Arc の実験
+
+元のグリッドは `auto / checkpoint`、ハイブリッドは `auto / checkpoint + Arc` を選択します。steps と CFG を 0 にするとプロファイルの値が使われます。
+
+`ddrk_model_arc` はモデルのグリッド、`ddrk_beta_arc` は Beta から始めます。全ステップの前半（端数切り捨て）を保ち、その後 Arc に滑らかに移行します。Flow Matching 専用です。4 ステップ未満では元のままです。denoise が 1 未満の場合は末尾だけを使うため、共通部分が省かれることがあります。
+
+**Auto** はモデルの種類とファイル名が一致し、重みにパッチがない場合にプロファイルを使います。Krea 2 Anime UWU Turbo INT8 は Model、CFG 1、fast / balanced / best の順に 6 / 8 / 10 回、CottonMoss Test Turbo は Beta、CFG 3、10 / 12 / 16 回です。どちらも HC3 で元の解像度のまま 1 パスです。Arc を選ぶと後半が変わります。結果は `settings` に表示されます。一致しない場合、前者のモードは標準の Auto に戻り、ハイブリッドは停止します。ファイル名では重みの内容を確認できません。
+
+`smart_defaults=false` に設定します。まず `hc3` で `ddrk_arc` を試し、次に同じスケジュールで `arc` に切り替えます。複数のスケールで角度を考慮するため、flow shift は無視され、構図が変化する場合があります。ソルバーは潜在変数の各要素ごとに補正を制限し、1 ステップでモデルを 1 回呼び出します。どちらも FM と EDM に対応します。Turbo 専用の固定スケジュールは維持してください。Auto と Lite に変更はありません。
+
+[SDXL の 4 条件比較](../example_workflows/DDRK%20Omega%20-%20Arc%20study%20%28SDXL%29.json) · [数式と結果](../RESEARCH.md#arc-research-build)
 
 ## 補正と履歴
 

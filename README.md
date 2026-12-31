@@ -2,21 +2,35 @@
 
 **English** · [Русский](README.ru.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)　　[![Tests](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/actions/workflows/tests.yml/badge.svg?branch=ddrk_omega)](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/actions/workflows/tests.yml)
 
-**[Download 1.12.0](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip)**　·　[User guide](docs/guide.md)　·　[Node reference](docs/reference.md)　·　[Image comparisons](docs/validation.md)
+**[Download 1.13.0](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Omega-1.13.0.zip)**　·　[User guide](docs/guide.md)　·　[Node reference](docs/reference.md)　·　[Image comparisons](docs/validation.md)
 
 **DDRK Omega is a set of sampler nodes for ComfyUI.** If you switch between models like SDXL and FLUX, you’ve probably had to look up the right step count, CFG and noise schedule again. DDRK can make that first choice for you and show exactly what it picked.
 
 It supports both **Flow Matching** and **EDM**. Start with **Auto** to try a checkpoint. Once you like a result, you can keep those settings or move to **Unified KSampler** to tune the solver, edit a masked region or add a second pass at a higher resolution.
 
+## New in 1.13.0 · Arc
+
+Use **best / Arc detail** to finish a Balanced composition at the original resolution. Krea 2 keeps 4 Model steps and adds 6 Arc steps. CottonMoss keeps 6 Beta steps and adds 10 Arc steps. Both use HC3 in one pass.
+
+[Four-way SDXL workflow](example_workflows/DDRK%20Omega%20-%20Arc%20study%20%28SDXL%29.json) · [Math and results](RESEARCH.md#arc-research-build)
+
+**Auto workflows** · [Krea 2](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Krea2-Auto.json) · [CottonMoss](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-CottonMoss-Auto.json)
+
+Choose `auto / checkpoint` for the baseline or `auto / checkpoint + Arc` for the hybrid. Keep steps and CFG at zero to use the profile.
+
+**Compare three Auto outputs** · [Krea 2](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Krea2-Best.json) · [CottonMoss](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-CottonMoss-Best.json)
+
+Select a matching checkpoint with its original filename and no weight patches or LoRAs. Choose `model_type=auto / checkpoint`, `quality=best / Arc detail`, `steps=0`, `cfg=0` and `denoise=1`. Compare the three outputs using the same seed. The original Best remains available.
+
 ## First run
 
-1. Extract the [ZIP](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip) into `ComfyUI/custom_nodes/` and restart ComfyUI.
-2. Open [DDRK-Auto.json](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Auto.json) in ComfyUI and choose a standard SDXL checkpoint.
+1. Extract the [ZIP](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Omega-1.13.0.zip) into `ComfyUI/custom_nodes/` and restart ComfyUI.
+2. Open [DDRK-Auto.json](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Auto.json) in ComfyUI and choose a standard SDXL checkpoint.
 3. Keep `steps` and `cfg` at **0**. Run once and look at **Preview Any**.
 
-[![SDXL → DDRK Omega Auto → VAE Decode + Preview Any](docs/brand/auto.svg)](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Auto.json)
+[![SDXL → DDRK Omega Auto → VAE Decode + Preview Any](docs/brand/auto.svg)](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Auto.json)
 
-Want to see what a schedule changes? Try the [Karras vs Angle workflow](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Compare.json). Both branches use HC3, seed 5050, 25 steps and CFG 6.
+Want to see what a schedule changes? Try the [Karras vs Angle workflow](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Compare.json). Both branches use HC3, seed 5050, 25 steps and CFG 6.
 
 <details>
 <summary>Install or update</summary>
@@ -31,7 +45,7 @@ Update this clone with `git -C custom_nodes/ddrk-omega-sampler pull --ff-only`. 
 
 </details>
 
-## What’s new in 1.12.0
+## More presets and masked edits
 
 These presets are opt-in. Saved workflows keep their schedules.
 

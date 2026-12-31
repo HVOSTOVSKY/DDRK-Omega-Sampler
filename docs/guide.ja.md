@@ -8,7 +8,7 @@
 
 ComfyUI と同じ Python 環境と依存パッケージを使います。先に `custom_nodes` を確認し、導入済みなら元の方法で更新します。複数のコピーが同じ名前を登録する場合があります。
 
-**[ダウンロード 1.12.0 · ZIP](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.12.0/DDRK-Omega-1.12.0.zip)**
+**[ダウンロード 1.13.0 · ZIP](https://github.com/HVOSTOVSKY/DDRK-Omega-Sampler/releases/download/V1.13.0/DDRK-Omega-1.13.0.zip)**
 
 アーカイブを `ComfyUI/custom_nodes/` に展開します。`custom_nodes/ddrk-omega-sampler/__init__.py` を確認して ComfyUI を再起動します。Git で導入済みの場合は既存のコピーを更新してください。
 
@@ -42,6 +42,17 @@ Auto.settings             → Preview Any
 標準の SDXL を選びます。モデル、テキスト、潜在画像、HC3 を共有し、両方ともシード 5050、25 ステップ、CFG 6 で生成します。出力先で `DDRK_Karras` と `DDRK_Angle` を比較してください。別のシードを試す場合は両方の SamplerCustom を変更します。
 
 ## 3 · 計算量の調整
+
+### 1.13.0 の新機能 · Arc
+
+**best / Arc detail** は Balanced の前半を維持し、元の解像度で細部を描き込みます。Krea 2 は Model 4 ステップの後に Arc を 6 ステップ、CottonMoss は Beta 6 ステップの後に Arc を 10 ステップ実行します。どちらも HC3 で 1 パスです。
+
+対応チェックポイントはファイル名を変えず、重みのパッチや LoRA を適用せずに使います。`model_type=auto / checkpoint`、`quality=best / Arc detail`、`steps=0`、`cfg=0`、`denoise=1` を選び、同じシードで 3 つの出力を比較してください。従来の Best も使えます。
+
+- [Krea 2 Anime UWU Turbo INT8](../example_workflows/DDRK%20Omega%20-%20Krea%202%20Best%20study.json) · `krea2AnimeUWUTurbo_turbo10Int8.safetensors` · CFG 1
+- [CottonMoss Test Turbo](../example_workflows/DDRK%20Omega%20-%20CottonMoss%20Best%20study.json) · `CottonMoss_test_turbo.safetensors` · CFG 3
+
+### Auto / Lite
 
 | モード | fast | balanced | best |
 | --- | --- | --- | --- |

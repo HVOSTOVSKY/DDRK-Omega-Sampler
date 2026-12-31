@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.13.0 — 2026-12-31
+
+### Best with Arc detail
+
+- Add `best / Arc detail` to Auto for two clean checkpoint profiles. It
+  keeps the Balanced start, uses the rest of the original Best budget
+  on Arc and carries HC3 history through the join at the original size.
+- Make the two fixed-prefix grids available in Unified and Scheduler.
+- Include [three-output comparisons](RESEARCH.md#best-with-an-arc-tail),
+  trajectory checks and an optional matched-budget numerical test.
+  Existing quality choices keep their previous behavior.
+
+### Checkpoint profiles and hybrid schedules
+
+- Keep the first half of a model or Beta grid, then transition into Arc on
+  Flow Matching with `ddrk_model_arc` and `ddrk_beta_arc`.
+- Add opt-in single-pass Auto profiles and example graphs for two tested
+  checkpoints. Existing Auto selections keep their sampling parameters.
+- Respect ComfyUI's scale metadata for empty latents in Unified, Auto
+  and Lite so a generic empty canvas can keep its requested image size.
+- Include [paired trials](RESEARCH.md#hybrid-schedules) on both clean
+  checkpoints, plus a separate numerical experiment.
+
+### Arc grid and solver
+
+- Add the optional `ddrk_arc` grid and `arc` solver for FM and EDM. Keep Auto,
+  Lite and saved workflows on their existing settings.
+- Expose both choices in Unified and SamplerCustom. Include a four-way
+  SDXL comparison and matched-call [numerical results](RESEARCH.md#arc-research-build).
+- Read fixed sigma sequences once for deterministic HC2, HC3 and Arc.
+  Reject unknown integrator names before applying the short-step rules.
+- Verify standalone loading in Imagine, irregular grids, restart and
+  stochastic history, masks, short schedules and 5D latents.
+
 ## 1.12.0 — 2026-12-29
 
 - Compare HC3 with Karras and Angle on the same SDXL seed using the new
